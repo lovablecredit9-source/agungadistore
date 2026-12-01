@@ -108,4 +108,11 @@
 - [ ] Achievement premium + riwayat, hero Streak premium
 - [ ] Navigasi bawah aurora melengkung (wave) per warna tab
 - [x] APK PREMIUM: menu, halaman, admin provider JereAPI, katalog dari Jere-MD
-- [ ] APK PREMIUM: uji live butuh API key JereAPI dari admin
+- [x] APK PREMIUM: kunci provider tersedia; uji live pencarian, MP3, konversi alternatif dan lima fitur baru (akun uji)
+
+## Pemulihan APK Premium (1 Des 2026)
+- [x] Dokumentasi 440 endpoint dicocokkan; 21 fitur ditambahkan, tidak ada ID lama dihapus; 36 perbedaan metode diperbarui.
+- [x] Pesan 404/pembayaran provider, pilihan mesin YouTube manual, pembacaan MP4 dan pemeriksaan tautan di browser diperbaiki.
+- [x] 317 tes lulus; akun uji: pencarian → URL otomatis → MP3 diputar, musik bertahan ke Beranda, riwayat bertahan setelah muat ulang, ponsel 360px tanpa error aplikasi.
+- [ ] MP4 normal kembali: terblokir tautan CDN provider HTTP 403 (tiga mesin memberikan tautan yang ditolak; dua alternatif gagal di provider). Tidak ditandai berhasil di aplikasi.
+- [ ] XL normal kembali: terblokir penolakan pembayaran layanan upstream HTTP 402 yang dibungkus HTTP 400; perlu perbaikan layanan oleh provider, bukan isi saldo pengguna.

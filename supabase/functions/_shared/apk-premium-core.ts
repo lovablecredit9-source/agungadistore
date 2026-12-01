@@ -6,6 +6,16 @@ export const MAX_PARAM_LEN = 4000;
 export const MAX_URL_LEN = 2048;
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
+/** Explain provider failures without mistaking upstream billing for a wallet charge or a bad key. */
+export function providerHttpError(status: number, message = ""): { error: string; code: string } {
+  if (status === 402 || /(?:status\s*code|HTTP)\s*402\b|payment.required|not enough credits/i.test(message))
+    return { code: "UPSTREAM_PAYMENT_REQUIRED", error: "Layanan penyedia fitur menolak permintaan karena pembayaran/kreditnya belum tersedia (HTTP 402). Admin perlu memeriksa layanan tersebut dengan provider; ini bukan kekurangan saldo akun Anda." };
+  if (status === 404) return { code: "ENDPOINT_NOT_FOUND", error: "Endpoint atau sumber yang diminta tidak ditemukan di provider (HTTP 404). Coba tautan lain atau mesin lain jika tersedia; bila tetap gagal, admin perlu memeriksa endpoint ini." };
+  if ([502, 503, 504, 520, 521, 522, 523, 524, 525, 526].includes(status))
+    return { code: "PROVIDER_UNAVAILABLE", error: `Server penyedia API sedang tidak bisa dihubungi (HTTP ${status}). Coba lagi beberapa menit lagi.` };
+  return { code: "PROVIDER_ERROR", error: `Provider error HTTP ${status}${message ? `: ${message.slice(0, 200)}` : ""}` };
+}
+
 const PRIVATE_V4 = [
   /^0\./, /^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^22[4-9]\./, /^2[3-5]\d\./,
 ];
@@ -67,6 +77,11 @@ export function validateParams(feature: ApkFeature, input: Record<string, unknow
   for (const p of feature.params) {
     const raw = src[p.key];
     let v = raw == null ? "" : String(raw).trim();
+    if (p.key === "nomor" && /^(?:tools\.cekaxis|tools\.cekkartutri)$/.test(feature.id) && v) {
+      v = v.replace(/[\s()+-]/g, "");
+      if (v.startsWith("08")) v = `62${v.slice(1)}`;
+      if (!/^628\d{7,11}$/.test(v)) return { ok: false, error: "Masukkan nomor Indonesia yang valid (08… atau 628…).", field: p.key };
+    }
     if (!v && p.default != null) v = String(p.default);
     if (!v) {
       if (p.required) return { ok: false, error: `Kolom "${p.key}" wajib diisi`, field: p.key };
@@ -100,7 +115,7 @@ export function redactSecret(text: string, secret: string | null | undefined): s
 export type MediaKind = "video" | "audio" | "image" | "file";
 export type NormMedia = { url: string; kind: MediaKind; label: string };
 export type NormItem = { title: string; subtitle?: string; image?: string; url?: string; meta: { k: string; v: string }[] };
-export type Normalized = { ok: boolean; error?: string; title?: string; texts: string[]; media: NormMedia[]; items: NormItem[]; taskId?: string };
+export type Normalized = { ok: boolean; error?: string; title?: string; quality?: string; texts: string[]; media: NormMedia[]; items: NormItem[]; taskId?: string };
 
 const TEXT_KEYS = ["answer", "response", "reply", "message", "text", "result", "content", "output", "description", "lyrics", "summary", "translated", "translation"];
 const TITLE_KEYS = ["title", "name", "judul", "nama", "username"];
@@ -149,23 +164,29 @@ function toItem(o: Record<string, unknown>): NormItem | null {
 }
 
 /** Turns any provider JSON into displayable parts using only values that exist in the response. */
-export function normalizeResponse(json: unknown): Normalized {
+export function normalizeResponse(json: unknown, mediaHint?: "audio" | "video"): Normalized {
   const out: Normalized = { ok: true, texts: [], media: [], items: [] };
   if (json == null) return { ...out, ok: false, error: "Respons kosong dari provider" };
   if (typeof json === "string") {
-    if (isUrl(json)) out.media.push({ url: json, kind: mediaKindOf(json), label: "Hasil" });
+    if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(json)) return { ...out, ok: false, error: "Provider mengembalikan halaman web, bukan hasil API. Layanan mungkin diblokir atau endpoint berubah." };
+    if (isUrl(json)) {
+      const kind = mediaKindOf(json);
+      out.media.push({ url: json, kind: kind === "file" && mediaHint ? mediaHint : kind, label: "Hasil" });
+    }
     else if (json.trim()) out.texts.push(json.trim());
+    if (mediaHint && !out.media.some((m) => m.kind === mediaHint)) return { ...out, ok: false, error: "Provider tidak mengembalikan tautan media yang dapat digunakan." };
     return out;
   }
   if (typeof json !== "object") { out.texts.push(String(json)); return out; }
   const root = json as Record<string, unknown>;
-  if (root.status === false || root.success === false || (root.error && !root.result && !root.data)) {
-    const e = root.error ?? root.message ?? root.msg ?? root.detail ?? "Provider menolak permintaan";
+  if (root.status === false || root.success === false || root.status === "error" || (typeof root.statusCode === "number" && root.statusCode >= 400) || (root.error && !root.result && !root.data)) {
+    const e = [root.message, root.msg, root.error, root.detail].find((v) => typeof v === "string" && v.trim()) ?? "Provider menolak permintaan";
     return { ...out, ok: false, error: typeof e === "string" ? e : JSON.stringify(e).slice(0, 300) };
   }
   const body = (root.result ?? root.data ?? root) as unknown;
   const bodyObj = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   out.title = (typeof root.title === "string" && root.title) || (bodyObj && typeof bodyObj.title === "string" ? bodyObj.title : undefined) || undefined;
+  out.quality = firstString(bodyObj ?? {}, ["quality", "resolution"]) ?? firstString(root, ["quality", "resolution"]);
   const tid = root.task_id ?? root.taskId ?? bodyObj?.task_id ?? bodyObj?.taskId;
   if (typeof tid === "string" || typeof tid === "number") out.taskId = String(tid);
 
@@ -211,10 +232,19 @@ export function normalizeResponse(json: unknown): Normalized {
       const url = v.trim();
       if (seen.has(url)) return;
       const lk = key.toLowerCase();
+      // YouTube watch links identify the source, not a downloadable media file.
+      if (/^https?:\/\/(?:[\w-]+\.)?(?:youtube\.com|youtu\.be)\//i.test(url)) return;
       if (/(^|_)(author|channel|profile|source|creator|permalink|web|page|share)(_?url)?$/.test(lk) && !/download|video|audio|play/.test(lk)) return;
       seen.add(url);
       const pl = parent ? firstString(parent, ["label", "quality", "format", "type", "resolution", "name"]) : undefined;
-      out.media.push({ url, kind: mediaKindOf(url, key), label: pl ? `${pl}` : key || "Hasil" });
+      let kind = mediaKindOf(url, key);
+      if (kind === "file") {
+        const format = parent ? firstString(parent, ["mimetype", "mime", "mimeType", "format", "type"]) ?? "" : "";
+        if (/audio|mp3|m4a|opus/i.test(format)) kind = "audio";
+        else if (/video|mp4|webm/i.test(format)) kind = "video";
+        else if (mediaHint && /^(?:download(?:_?url)?|dl_?url|url|link)$/i.test(key)) kind = mediaHint;
+      }
+      out.media.push({ url, kind, label: pl ? `${pl}` : key || "Hasil" });
       return;
     }
     if (Array.isArray(v)) { v.forEach((x, i) => walk(x, key || String(i), parent, depth + 1)); return; }
@@ -226,7 +256,7 @@ export function normalizeResponse(json: unknown): Normalized {
   if (body !== root) for (const k of ["downloadUrl", "url", "download", "thumbnail", "links", "medias", "raw_data"]) if (k in root) walk(root[k], k, root, 1);
 
   // When we have list items, item links/thumbnails belong to the list, not to a "download" section.
-  if (out.items.length) {
+  if (out.items.length && !mediaHint) {
     const itemUrls = new Set(out.items.flatMap((i) => [i.url, i.image].filter(Boolean) as string[]));
     out.media = out.media.filter((m) => !itemUrls.has(m.url));
   }
@@ -249,6 +279,7 @@ export function normalizeResponse(json: unknown): Normalized {
   if (!out.texts.length && !out.media.length && !out.items.length && !out.taskId) {
     return { ...out, ok: false, error: "Provider tidak mengembalikan hasil yang bisa ditampilkan" };
   }
+  if (mediaHint && !out.media.some((m) => m.kind === mediaHint)) return { ...out, ok: false, error: `Provider belum mengembalikan tautan ${mediaHint === "audio" ? "audio" : "video"} yang dapat digunakan. Pilih mesin lain atau coba lagi nanti.` };
   return out;
 }
 

@@ -11,6 +11,7 @@
 - Admin-only edge function actions (`admin_*` actions, whole admin functions) must call `isAdminRequest` from `supabase/functions/_shared/admin.ts` (role check via `has_role`); never hardcode admin user IDs. Why: several functions let anyone ban users, mint vouchers/quests and grant Fire Pass.
 
 - Directory rules live in `AGENTS.md` under: `src/components/` games, deposit, premium, music, confess, streak (purchases, Streak Shop, vouchers), admin, security (login history, logout/switch), posts (admin posts), wallet (membership cards), luck/royale, apkpremium (JereAPI proxy).
+- YouTube engine selection, Play URL-to-q mapping and cancellable browser media checks live in `apkpremium/youtubeEngines.ts`; never silently retry conversions on feature errors. Normalize extensionless download links with the requested media kind and store only provider-reported quality. Why: provider engines fail independently, can return inaccessible CDN URLs, and can lower the requested resolution.
 - Pure rules shared by edge functions and Vitest live in `supabase/functions/_shared/` (`gem-order.ts` for Gem order totals/payment-source mirror of `gem_purchase_pay`, `admin-search.ts` for admin user search). Why: tests exercise the same code the server runs.
 - Wallet identity: `auth_link` no email/admin link; `claim_link` links old wallets; payer via `_shared/wallet-identity.ts`; OAuth return needs `isSessionFromThisLogin`. Why: email/visitor_id/old sessions prove nothing.
 

@@ -25,7 +25,7 @@ export const ACCEPT_INPUT: Record<string, { input: string; label: string }> = {
 };
 export type NormMedia = { url: string; kind: "video" | "audio" | "image" | "file"; label: string };
 export type NormItem = { title: string; subtitle?: string; image?: string; url?: string; meta: { k: string; v: string }[] };
-export type Normalized = { ok: boolean; error?: string; title?: string; texts: string[]; media: NormMedia[]; items: NormItem[]; taskId?: string };
+export type Normalized = { ok: boolean; error?: string; title?: string; quality?: string; texts: string[]; media: NormMedia[]; items: NormItem[]; taskId?: string };
 export type RunResult = { ok: boolean; error?: string; code?: string; field?: string; latency_ms?: number; normalized?: Normalized; raw?: string | null; redacted_links?: number };
 export type UploadPayload = { name: string; type: string; data: string };
 

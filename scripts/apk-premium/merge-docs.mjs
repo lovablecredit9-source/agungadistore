@@ -1,14 +1,16 @@
 // Merges the provider's official endpoint list (api.jerexd.my.id/endpoint, saved in jerexd-docs.json)
 // into the generated catalog. Run after gen-catalog.mjs: `node scripts/apk-premium/merge-docs.mjs`.
 // Idempotent: entries it added before (origin "docs") are rebuilt each run; source-derived entries keep
-// their tested method/params and only gain the doc description, tier and param hints.
+// their parameter defaults/options; current documented methods and maintenance state take precedence.
 import fs from 'fs';
 const CAT_FILE = new URL('../../supabase/functions/_shared/apk-premium-catalog.ts', import.meta.url);
 const docs = JSON.parse(fs.readFileSync(new URL('./jerexd-docs.json', import.meta.url), 'utf8'));
 const src = fs.readFileSync(CAT_FILE, 'utf8');
 const grab = (name) => JSON.parse(src.match(new RegExp(`export const ${name}[^=]*= (.*);\\n`))[1]);
 const CAT_LABEL = { ...grab('APK_CATEGORY_LABEL'), novel: 'Novel', samp: 'SA-MP', am: 'Alight Motion', google: 'Google', whatsapp: 'WhatsApp (info publik)' };
-let features = grab('APK_FEATURES').filter((f) => f.origin !== 'docs');
+const documentedPaths = new Set(docs.items.map((it) => it.path.split('?')[0]));
+let features = grab('APK_FEATURES').filter((f) => f.origin !== 'docs' || !documentedPaths.has(f.path));
+for (const f of features) if (f.origin === 'docs' && !documentedPaths.has(f.path)) f.unsupported = 'Endpoint tidak lagi tercantum dalam dokumentasi provider';
 // Documented endpoints that were excluded earlier but are harmless on a store site (AI chat/detector,
 // calculators, public listings, website builders, quote/lobby image makers). They become doc features.
 const ALLOW = new Set([
@@ -29,6 +31,9 @@ let excluded = grab('APK_EXCLUDED').filter((e) => e.file !== 'docs' && !ALLOW.ha
 // Not offered on a public store site: abuse, impersonation/fraud, third-party account credentials,
 // provider-internal billing, WhatsApp-only actions, or long-running builds.
 const EXCL = {
+  'stalker.getcontact': 'Pencarian tag identitas nomor pihak ketiga belum memiliki verifikasi izin pemilik',
+  'tools.receivesms': 'Kotak SMS publik dapat membuka kode verifikasi milik pengguna lain',
+  'whatsapp.reactchv2': 'Manipulasi reaksi Saluran WhatsApp',
   'ai.faceswap': 'Tukar wajah orang lain', 'ai.notrack': 'AI tanpa sensor / anti-deteksi', 'ai.turnitin': 'Pengelabuan deteksi plagiarisme',
   'ai.voice-clone': 'Kloning suara orang lain', 'ai.voice-clone-get': 'Kloning suara orang lain', 'ai.voice-clone-list': 'Kloning suara orang lain', 'ai.voiceclone': 'Kloning suara orang lain',
   'am.bulk': 'Pembuatan akun premium massal', 'am.bulk-v2': 'Pembuatan akun premium massal', 'am.bulk-custom': 'Pembuatan akun premium massal', 'am.bulk-custom-v2': 'Pembuatan akun premium massal',
@@ -73,7 +78,16 @@ for (const it of docs.items) {
   const meta = it.meta || {};
   const ex = byId.get(id);
   if (ex) {
+    ex.method = it.post ? 'POST' : 'GET';
+    if (ex.method === 'GET') { ex.form = false; ex.fileField = null; delete ex.fileOptional; }
+    if (it.maintenance) ex.unsupported = 'Sedang maintenance di provider';
+    else if (ex.unsupported === 'Sedang maintenance di provider') delete ex.unsupported;
     ex.desc = it.desc; if (tier) ex.tier = tier; else delete ex.tier;
+    const known = new Set(ex.params.map((p) => p.key));
+    const queryKeys = [...(it.path.split('?')[1] || '').matchAll(/(?:^|&)([A-Za-z0-9_]+)=/g)].map((m) => m[1]);
+    for (const k of queryKeys) if (!known.has(k) && k !== 'apikey' && k !== ex.fileField) {
+      ex.params.push({ key: k, type: LONG.test(k) ? 'textarea' : URLK.test(k) ? 'url' : NUM.test(k) ? 'number' : 'text', required: isWajib(meta[k]), ...(meta[k] ? { hint: String(meta[k]).slice(0, 200) } : {}) });
+    }
     for (const p of ex.params) if (meta[p.key] && !p.hint) p.hint = String(meta[p.key]).slice(0, 200);
     enriched++; continue;
   }
@@ -108,6 +122,10 @@ const LABEL = { 'tools.findpresetam': 'Cari Preset AM', 'tools.pixhost': 'Upload
 Object.assign(LABEL, { 'ai.genmusic': 'Buat Musik AI', 'anime.anikai': 'Anikai (Anime)', 'downloader.instagram-v2': 'Instagram Downloader V2', 'downloader.savefromins': 'Instagram (SaveFromIns)', 'mlbb.build': 'Build Hero MLBB', 'mlbb.equipment': 'Daftar Item MLBB', 'search.dafont': 'Cari Font (DaFont)', 'search.findskinml': 'Cari Script Skin ML', 'search.subdomainfind': 'Cari Subdomain', 'tools.cekaislop': 'Cek Konten AI Website' });
 for (const [id, l] of Object.entries(LABEL)) { const f = byId.get(id); if (f) f.label = l; }
 for (const [id, o] of Object.entries(OVERRIDE)) { const f = byId.get(id); if (f) { Object.assign(f, o); if (o.fileOptional === false) delete f.fileOptional; } }
+// Preserve the old ID and explain why it can no longer be called instead of deleting it.
+{ const f = byId.get('ai.nova-ai'); if (f) f.unsupported = 'Endpoint tidak lagi tercantum dalam dokumentasi provider (1 Desember 2026)'; }
+// This tool supports source text + JSON without an upload; binary Lua files are not supported by our media uploader.
+{ const f = byId.get('tools.luac'); if (f) { f.form = false; f.fileField = null; f.params = f.params.filter((p) => p.key !== 'code'); for (const p of f.params) { if (p.key === 'script') { p.type = 'textarea'; p.required = true; } if (p.key === 'format') { p.default = 'json'; p.options = ['json']; } } } }
 const REQUIRED = { 'ai.genmusic': ['prompt'], 'mlbb.build': ['hero'], 'search.dafont': ['q'], 'search.findskinml': ['q'], 'search.subdomainfind': ['domain'], 'tools.cekaislop': ['url'], 'ai.turnitin': ['prompt'], 'ai.notrack': ['prompt'], 'freefire.cekevo': ['weapon'], 'whatsapp.chinfo': ['url'], 'tools.web2apk_download': ['build_id'] };
 { const f = byId.get('whatsapp.chinfo'); const u = f?.params.find((p) => p.key === 'url'); if (u) u.type = 'text'; }
 for (const [id, keys] of Object.entries(REQUIRED)) { const f = byId.get(id); if (f) for (const p of f.params) if (keys.includes(p.key)) p.required = true; }

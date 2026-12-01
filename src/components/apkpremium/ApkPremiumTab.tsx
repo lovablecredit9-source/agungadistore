@@ -10,9 +10,10 @@ import { useYtAudio, ytAudio } from "./ytAudioStore";
 import ApkBalanceCard from "./ApkBalanceCard";
 import { useYtHistory, type NewEntry, type YtEntry } from "./useYtHistory";
 import { setApkVisitor, apkApi, CAT_ORDER, type ApkCatalog, type ApkFeaturePublic, type NormItem, type RunResult } from "./api";
+import { YOUTUBE_ENGINES, youtubeEngineFeature } from "./youtubeEngines";
 
 type YtMode = "search" | "mp3" | "mp4";
-const YT_IDS: Record<YtMode, string> = { search: "search.youtube", mp3: "downloader.ytmp3", mp4: "downloader.ytmp4" };
+const YT_IDS: Record<YtMode, string> = { search: "search.youtube", mp3: "downloader.play", mp4: "downloader.ytmp4" };
 const YT_TAB: Record<YtMode, { label: string; icon: typeof Search }> = { search: { label: "Search YouTube", icon: Search }, mp3: { label: "Download MP3", icon: Music2 }, mp4: { label: "Download MP4", icon: Film } };
 
 function TierBadge({ f }: { f: ApkFeaturePublic }) {
@@ -22,7 +23,7 @@ function TierBadge({ f }: { f: ApkFeaturePublic }) {
 
 function StatusBadge({ f }: { f: ApkFeaturePublic }) {
   return f.available
-    ? <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">Aktif</span>
+    ? <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">Tersedia</span>
     : <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">Belum aktif</span>;
 }
 
@@ -39,6 +40,7 @@ export default function ApkPremiumTab({ visitorId, onTopUp, onNeedLogin }: { vis
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ApkFeaturePublic | null>(null);
   const [yt, setYt] = useState<YtMode>("search");
+  const [engines, setEngines] = useState({ mp3: YT_IDS.mp3, mp4: YT_IDS.mp4 });
   const [ytView, setYtView] = useState<"tools" | "history" | "media">("tools");
   const [ytPrefill, setYtPrefill] = useState<{ mode: YtMode; values: Record<string, string>; key: number } | null>(null);
   const [playingState, setPlaying] = useState<YtEntry | null>(null);
@@ -106,7 +108,7 @@ export default function ApkPremiumTab({ visitorId, onTopUp, onNeedLogin }: { vis
       void save({
         type: mode, url, title: n?.title || known?.title || url,
         thumbnail: firstHttps(n?.items[0]?.image) ?? firstHttps(n?.media.find((x) => x.kind === "image")?.url) ?? known?.thumbnail ?? null,
-        quality: mode === "mp4" ? (vals.quality || byId.get(YT_IDS.mp4)?.params.find((p) => p.key === "quality")?.default) ?? null : null,
+        quality: mode === "mp4" ? n?.quality?.replace(/p$/i, "") ?? null : null,
         duration: metaDuration(n) ?? null, media_url: m?.url ?? null, media_kind: m ? (mode === "mp4" ? "video" : "audio") : null,
         status: r.ok ? "ok" : "fail", error: r.ok ? null : r.error ?? null,
       });
@@ -222,9 +224,16 @@ export default function ApkPremiumTab({ visitorId, onTopUp, onNeedLogin }: { vis
                       })}
                     </div>
                     {(["search", "mp3", "mp4"] as YtMode[]).map((m) => {
-                      const f = byId.get(YT_IDS[m]);
+                      const entry = byId.get(m === "search" ? YT_IDS.search : engines[m]);
+                      const f = entry ? youtubeEngineFeature(entry) : undefined;
                       return (
                         <div key={m} role="tabpanel" hidden={yt !== m}>
+                          {m !== "search" && <div className="mb-3 space-y-1">
+                            <label htmlFor={`yt-engine-${m}`} className="text-xs font-medium text-muted-foreground">Mesin {m.toUpperCase()}</label>
+                            <select id={`yt-engine-${m}`} value={engines[m]} onChange={(e) => setEngines((v) => ({ ...v, [m]: e.target.value }))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground">
+                              {YOUTUBE_ENGINES[m].filter((engine) => byId.has(engine.id)).map((engine) => <option key={engine.id} value={engine.id} disabled={!byId.get(engine.id)?.available}>{engine.label}{!byId.get(engine.id)?.available ? " — tidak tersedia" : ""}</option>)}
+                            </select>
+                          </div>}
                           {f ? (
                             <FeatureRunner
                               feature={f}

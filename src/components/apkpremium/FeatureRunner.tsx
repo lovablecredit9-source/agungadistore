@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import ResultView from "./ResultView";
 import SimCardResult from "./SimCardResult";
 import { parseSimCard } from "./simCard";
+import { isYoutubeConversion, probeYoutubeMedia, youtubeEngineParams } from "./youtubeEngines";
 import { ACCEPT_INPUT, apkApi, fileToPayload, PARAM_LABEL, type ApkParam, type NormItem, type RunResult } from "./api";
 
 type Feature = { id: string; label: string; params: ApkParam[]; fileField: string | null; form: boolean; available?: boolean; reason?: string | null; accept?: string | null; fileOptional?: boolean };
@@ -34,6 +35,7 @@ export default function FeatureRunner({
 
   useEffect(() => { if (initial) setValues((v) => ({ ...v, ...initial })); }, [initial]);
   useEffect(() => () => ctl.current?.abort(), []);
+  useEffect(() => { ctl.current?.abort(); setBusy(false); setResult(null); setErr(null); }, [feature.id]);
 
   const run = async (override?: Record<string, string>) => {
     if (busy || disabled) return;
@@ -42,26 +44,35 @@ export default function FeatureRunner({
     const e = localCheck(feature.params, vals) || (feature.form && feature.fileField && !file && !(feature.fileOptional && !urlField) && !(feature.fileOptional && feature.params.some((p) => /^(url|urls|audio_url)$/.test(p.key) && (vals[p.key] ?? "").trim())) ? (feature.fileOptional ? "Pilih file atau isi Link / URL" : "Pilih file terlebih dahulu") : null);
     if (e) { setErr(e); return; }
     setErr(null); setBusy(true); setResult(null);
-    ctl.current = new AbortController();
+    const request = new AbortController();
+    ctl.current = request;
     try {
-      const payload: Record<string, unknown> = { action: admin ? "admin_run" : "run", feature_id: feature.id, params: vals };
+      const payload: Record<string, unknown> = { action: admin ? "admin_run" : "run", feature_id: feature.id, params: youtubeEngineParams(feature.id, vals) };
       if (feature.form && feature.fileField && file) {
         if (file.size > 5 * 1024 * 1024) throw new Error("Ukuran file maksimal 5 MB");
         payload.file = await fileToPayload(file);
       }
-      const r = await apkApi<RunResult>(payload, ctl.current.signal);
-      if (ctl.current.signal.aborted) return;
-      const final = r.error && !r.normalized ? { ok: false, error: r.error, code: r.code } : r;
+      const r = await apkApi<RunResult>(payload, request.signal);
+      if (request.signal.aborted || ctl.current !== request) return;
+      let final = r.error && !r.normalized ? { ok: false, error: r.error, code: r.code } : r;
+      if (final.ok && isYoutubeConversion(feature.id)) {
+        const media = final.normalized?.media.find((m) => m.kind === "audio" || m.kind === "video");
+        if (media && (media.kind === "audio" || media.kind === "video")) {
+          const usable = await probeYoutubeMedia(media.url, media.kind, request.signal);
+          if (!usable) final = { ...final, ok: false, code: "MEDIA_UNAVAILABLE", error: "Provider mengirim tautan media, tetapi tautan ditolak, kedaluwarsa, tidak didukung, atau belum dapat dimuat di browser ini. Pilih mesin lain atau proses ulang nanti." };
+        }
+        if (request.signal.aborted || ctl.current !== request) return;
+      }
       setResult(final);
       onResult?.(vals, final);
     } catch (x) {
-      if (!ctl.current?.signal.aborted) {
+      if (!request.signal.aborted && ctl.current === request) {
         const final = { ok: false, error: (x as Error).message || "Permintaan gagal" };
         setResult(final);
         onResult?.(vals, final);
       }
     } finally {
-      setBusy(false);
+      if (ctl.current === request) setBusy(false);
     }
   };
 

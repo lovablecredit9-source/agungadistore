@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Copy, Check, ExternalLink, Download, ChevronDown, ChevronUp, AlertTriangle, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import type { NormItem, RunResult } from "./api";
+import { ytAudio } from "./ytAudioStore";
 
 function CopyBtn({ text, label = "Salin" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -21,6 +22,8 @@ function CopyBtn({ text, label = "Salin" }: { text: string; label?: string }) {
 
 export default function ResultView({ result, itemActions, onPlayAudio }: { result: RunResult; itemActions?: (item: NormItem) => ReactNode; onPlayAudio?: (url: string) => void }) {
   const [showRaw, setShowRaw] = useState(false);
+  const [failedMedia, setFailedMedia] = useState<string[]>([]);
+  useEffect(() => { setFailedMedia([]); }, [result]);
   const n = result.normalized;
   if (!result.ok || !n) {
     return (
@@ -61,10 +64,11 @@ export default function ResultView({ result, itemActions, onPlayAudio }: { resul
             <div key={i} className="rounded-xl border border-border bg-card p-3 space-y-2 min-w-0">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide truncate">{m.kind} • {m.label}</p>
               {m.kind === "image" && <img src={m.url} alt={m.label} loading="lazy" className="w-full max-h-80 object-contain rounded-lg bg-muted" />}
-              {m.kind === "video" && <video src={m.url} controls preload="metadata" className="w-full max-h-80 rounded-lg bg-muted" />}
+              {m.kind === "video" && <video src={m.url} controls preload="metadata" playsInline onPlay={() => ytAudio.stop()} onError={() => setFailedMedia((v) => [...v, m.url])} className="w-full max-h-80 rounded-lg bg-muted" />}
               {m.kind === "audio" && (onPlayAudio && /^https:\/\//i.test(m.url)
                 ? <Button type="button" size="sm" className="h-9 w-full gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => onPlayAudio(m.url)}><Play className="h-4 w-4" />Putar (tetap jalan di tab lain)</Button>
-                : <audio src={m.url} controls preload="none" className="w-full" />)}
+                : <audio src={m.url} controls preload="none" onPlay={() => ytAudio.stop()} onError={() => setFailedMedia((v) => [...v, m.url])} className="w-full" />)}
+              {failedMedia.includes(m.url) && <p role="alert" className="text-xs text-destructive">Tautan media kedaluwarsa, tidak dapat dijangkau, atau formatnya tidak didukung. Proses ulang atau pilih mesin lain.</p>}
               <div className="flex flex-wrap gap-2">
                 <Button asChild size="sm" className="h-8 gap-1.5">
                   <a href={m.url} target="_blank" rel="noopener noreferrer" download><Download className="h-3.5 w-3.5" />Buka / Unduh</a>

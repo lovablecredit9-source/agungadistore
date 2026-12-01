@@ -7,7 +7,7 @@ import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 import { historyAction } from "./history.ts";
 import { encryptToken, decryptToken } from "../_shared/bot-crypto.ts";
 import { APK_FEATURES, APK_EXCLUDED, APK_CATEGORY_LABEL, APK_DOCS_TOTAL, APK_DOCS_FEATURES, APK_DOCS_EXCLUDED, type ApkFeature } from "../_shared/apk-premium-catalog.ts";
-import { validateBaseUrl, validateParams, normalizeResponse, redactSecret, checkUpload, isPrivateIp } from "../_shared/apk-premium-core.ts";
+import { validateBaseUrl, validateParams, normalizeResponse, redactSecret, checkUpload, isPrivateIp, providerHttpError } from "../_shared/apk-premium-core.ts";
 import {
   runWithRotation, classifyFailure, isRotatable, parseQuotaHeaders, parseLimitFromMessage, nextResetWib, keyView, summarize, maskKey, MAX_KEY_ATTEMPTS,
   type FailureKind, type KeyRow, type PickedKey,
@@ -146,15 +146,11 @@ async function callProvider(baseUrl: string, apiKey: string, f: ApkFeature, valu
     let parsed: unknown = text;
     try { parsed = JSON.parse(text); } catch { /* plain text */ }
     if (!res.ok) {
-      // Gateway errors (Cloudflare 502/503/504/52x) mean the provider's own server is down, not a bad input.
-      if ([502, 503, 504, 520, 521, 522, 523, 524, 525, 526].includes(res.status)) {
-        return { httpStatus: res.status, latency, quotaHeaders, error: `Server penyedia API sedang tidak bisa dihubungi (HTTP ${res.status}). Coba lagi beberapa menit lagi.` };
-      }
       const p = parsed as Record<string, unknown>;
       // Some endpoints send `error: true` next to the real text in `message`; prefer the first non-boolean field.
       const msg = typeof parsed === "object" && parsed ? [p.message, p.msg, p.error, p.detail].find((v) => v != null && typeof v !== "boolean" && String(v).trim() !== "") ?? null : null;
       const providerMessage = msg ? String(typeof msg === "string" ? msg : JSON.stringify(msg)).slice(0, 300) : text.slice(0, 300);
-      return { httpStatus: res.status, latency, quotaHeaders, providerMessage, error: `Provider error HTTP ${res.status}${msg ? `: ${String(typeof msg === "string" ? msg : JSON.stringify(msg)).slice(0, 200)}` : ""}` };
+      return { httpStatus: res.status, latency, quotaHeaders, providerMessage, ...providerHttpError(res.status, providerMessage) };
     }
     return { httpStatus: res.status, latency, quotaHeaders, parsed };
   } catch (e) {
@@ -305,7 +301,7 @@ async function runFeature(c: Db, req: Request, body: Record<string, unknown>, op
   }
   if ("error" in r && r.error) {
     await log("error", r.error);
-    return json({ ok: false, error: redact(r.error), http_status: r.httpStatus, latency_ms: r.latency, attempts: rot.attempts }, 502);
+    return json({ ok: false, error: redact(r.error), code: "code" in r ? r.code : "PROVIDER_ERROR", http_status: r.httpStatus, latency_ms: r.latency, attempts: rot.attempts }, 502);
   }
   if ("binary" in r && r.binary) {
     await log("ok");
@@ -315,7 +311,10 @@ async function runFeature(c: Db, req: Request, body: Record<string, unknown>, op
   const safeText = redact(typeof r.parsed === "string" ? r.parsed : JSON.stringify(r.parsed));
   let safe: unknown = safeText;
   try { safe = typeof r.parsed === "string" ? safeText : JSON.parse(safeText); } catch { safe = safeText; }
-  const norm = normalizeResponse(safe);
+  const mediaHint = /^downloader\.(?:ytmp|cnvmp|play$)/.test(f.id)
+    ? (check.values.format === "mp4" || (/^downloader\.ytmp4/.test(f.id) && check.values.format !== "mp3") ? "video" : "audio")
+    : undefined;
+  const norm = normalizeResponse(safe, mediaHint);
   const redactedLinks = (safeText.match(/api_?key=\*\*\*/gi) || []).length;
   await log(norm.ok ? "ok" : "empty", norm.ok ? undefined : norm.error);
   const rawStr = typeof safe === "string" ? safe : JSON.stringify(safe, null, 2);
