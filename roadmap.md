@@ -116,3 +116,5 @@
 - [x] 317 tes lulus; akun uji: pencarian → URL otomatis → MP3 diputar, musik bertahan ke Beranda, riwayat bertahan setelah muat ulang, ponsel 360px tanpa error aplikasi.
 - [ ] MP4 normal kembali: terblokir tautan CDN provider HTTP 403 (tiga mesin memberikan tautan yang ditolak; dua alternatif gagal di provider). Tidak ditandai berhasil di aplikasi.
 - [ ] XL normal kembali: terblokir penolakan pembayaran layanan upstream HTTP 402 yang dibungkus HTTP 400; perlu perbaikan layanan oleh provider, bukan isi saldo pengguna.
+- [x] Periksa alternatif xl-ku.my.id: halaman dan skrip publik diperiksa; tombol membuka situs ditambahkan tanpa mengirim nomor otomatis atau mengambil kredensial situs.
+- [ ] Integrasi API XL-KU langsung dan uji nomor pemilik: menunggu dokumentasi API serta izin integrasi dari pengelola; skrip situs memakai header kredensial internal, bukan kontrak API publik.

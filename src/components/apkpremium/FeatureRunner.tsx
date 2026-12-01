@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Loader2, Play, Square, Upload } from "lucide-react";
+import { ExternalLink, Loader2, Play, Square, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -85,6 +85,16 @@ export default function FeatureRunner({
 
   return (
     <div className="space-y-3">
+      {feature.id === "tools.cekaxis" && (
+        <div className="space-y-2 border-b border-border pb-3">
+          <p className="text-xs text-muted-foreground">Alternatif situs pihak ketiga. Belum terhubung langsung ke Adi Store; nomor tidak dikirim otomatis.</p>
+          <Button asChild type="button" variant="outline" className="max-w-full gap-1.5">
+            <a href="https://xl-ku.my.id/" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+              <ExternalLink className="h-4 w-4 shrink-0" />Buka XL-KU
+            </a>
+          </Button>
+        </div>
+      )}
       <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(); }}>
         {feature.params.map((p) => {
           const id = `apk-${feature.id}-${p.key}`;

@@ -33,3 +33,24 @@ Hasil harus berasal dari respons nyata. Konversi tidak boleh dicatat berhasil bi
 - **XL:** penolakan pembayaran upstream 402 pada catatan penggunaan provider. Perlu provider memulihkan layanan tersebut; saldo pengguna tidak ditagih.
 
 Cloud/auth/database merespons normal ketika diperiksa. Tidak ada perubahan pada `use-mobile.tsx`.
+
+## Alternatif XL-KU — pemeriksaan lanjutan 1 Desember 2026
+
+- Halaman `https://xl-ku.my.id/` dan skrip publik `xlkujs/check-package?v=1.0.1` dibaca. Halaman menyediakan login nomor dengan OTP/kode seller serta tab cek nomor.
+- Skrip cek kuota menggunakan GET relatif `check/all-info/` ditambah nomor, dengan header autentikasi yang dirakit dari bagian tersamarkan. Ketersediaan jalur di JavaScript tidak membuktikan izin integrasi eksternal atau API publik.
+- Kredensial tersamarkan tidak didekode, disalin, disimpan di proyek, atau dipakai. Tidak mengirim OTP atau nomor yang disampaikan pengguna ke layanan. Respons nomor dan keberhasilan integrasi langsung belum diuji.
+- Form XL/Axis tetap menggunakan layanan lama; tombol **Buka XL-KU** memberi alternatif situs pihak ketiga dalam tab baru. Tidak menambahkan nomor pada URL, tidak mengirim referrer, dan tidak mengklaim alternatif ini sebagai endpoint Adi Store.
+- Integrasi langsung menunggu dokumentasi API serta izin pengelola. Tidak mengubah provider/rotasi kunci, saldo, katalog, atau `use-mobile.tsx`.
+
+### Pemeriksaan jalur terkait
+
+Aturan: cek XL tidak boleh disebut pulih atau terhubung ke layanan alternatif sebelum respons nyata berhasil; nomor dan kredensial tidak boleh otomatis dialihkan ke layanan baru tanpa integrasi berizin.
+
+| Jalur | Bukti yang dibaca atau dijalankan | Hasil |
+| --- | --- | --- |
+| APK Premium → fitur Cek XL/Axis | `ApkPremiumTab.tsx` bagian form fitur dan `FeatureRunner.tsx` | Memakai form bersama; tautan alternatif dipisahkan dari tombol proses, tidak membawa nomor. |
+| Admin → Uji fitur | `AdminApkPremiumTab.tsx` bagian tombol Uji | Memakai `FeatureRunner` yang sama, sehingga mendapat tautan alternatif yang sama; tidak ada klaim hasil langsung. Sesi admin tidak diuji. |
+| Permintaan pengguna dan admin | `apk-premium/index.ts`, `runFeature` | Tetap menggunakan provider yang dikonfigurasi, validasi, rotasi dan catatan penggunaan lama; kegagalan tetap dilaporkan gagal. Tidak ditambahkan fallback ke XL-KU. |
+| Pekerjaan latar / fungsi database baru | Diff perubahan permintaan ini | Tidak ada pemanggilan XL-KU otomatis, pekerjaan latar atau fungsi database yang ditambahkan. Tidak mengubah catatan transaksi lama. |
+
+Pengujian lanjutan: **29 tes lulus** pada `apkCekNomor`, `apkSimCard` dan `apkRecovery`; pemeriksaan aplikasi mencatat `build OK`. Browser dengan sesi auth akun uji masih menampilkan gerbang **Login Saldo Sekarang**, sehingga tombol di dalam fitur dan alur cek XL belum terverifikasi end-to-end. Tidak menyatakan cek XL sudah normal.
