@@ -19,6 +19,19 @@ export function syllableCount(word: string) {
   return Math.max(1, (word.toLowerCase().match(/[aiueoy]+/g) || []).length);
 }
 
+/** Visual word ranges within the existing line sweep, not provider word timestamps. */
+export function karaokeWords(text: string) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const weights = words.map(syllableCount);
+  const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+  let used = 0;
+  return words.map((word, i) => {
+    const start = used / total;
+    used += weights[i];
+    return { text: word, start, span: weights[i] / total };
+  });
+}
+
 /**
  * Karaoke fill 0..1 for a line. Line start comes from the stored (audio-aligned) timestamp; the sweep
  * inside the line is an estimate weighted by syllables because per-word timestamps are not stored.

@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject
 import { createPortal } from "react-dom";
 import { ChevronDown, Maximize2, Music, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
-import { findActiveLyricIndex, heardTime, isTimingVerified, karaokeProgress, type CinematicLyricLine } from "./lyricsTiming";
+import { findActiveLyricIndex, heardTime, isTimingVerified, karaokeProgress, karaokeWords, type CinematicLyricLine } from "./lyricsTiming";
 import { getAudioOutputLatency } from "@/lib/audio-visualizer";
 
 
@@ -30,7 +30,7 @@ interface StageProps {
   onSeek: (t: number) => void;
   variant: "card" | "fullscreen";
   songKey: string;
-  /** false = timestamp belum terverifikasi audio: baris tetap menyala, tanpa sapuan per kata. */
+  /** Metadata verifikasi saja; efek visual tidak mengubah status timestamp tersimpan. */
   verified?: boolean;
 }
 
@@ -46,6 +46,7 @@ export const LyricsStage = memo(function LyricsStage({ lines, audioRef, duration
   const holdUntil = useRef(0);
   const scrollAnim = useRef<number | null>(null);
   const firstScroll = useRef(true);
+  const wordsByLine = useMemo(() => lines.map(line => karaokeWords(line.text)), [lines]);
 
   const centerOn = useCallback((idx: number, instant = false) => {
     const c = containerRef.current;
@@ -55,7 +56,7 @@ export const LyricsStage = memo(function LyricsStage({ lines, audioRef, duration
     const target = Math.max(0, Math.min(c.scrollHeight - c.clientHeight, el.offsetTop - c.clientHeight / 2 + el.offsetHeight / 2));
     if (scrollAnim.current) cancelAnimationFrame(scrollAnim.current);
     const from = c.scrollTop;
-    if (instant || Math.abs(target - from) < 2) { c.scrollTop = target; return; }
+    if (instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches || Math.abs(target - from) < 2) { c.scrollTop = target; return; }
     const t0 = performance.now();
     const step = (now: number) => {
       const p = Math.min(1, (now - t0) / SCROLL_ANIM_MS);
@@ -74,7 +75,8 @@ export const LyricsStage = memo(function LyricsStage({ lines, audioRef, duration
     const loop = () => {
       const a = audioRef.current;
       // Yang terdengar tertinggal sebesar latensi output; lirik mengikuti suara yang didengar.
-      const t = a ? heardTime(a.currentTime, getAudioOutputLatency()) : 0;
+      // Saat dijeda/seek tidak ada suara tertunda: baris yang diketuk harus langsung terpilih.
+      const t = a ? heardTime(a.currentTime, a.paused || a.seeking ? 0 : getAudioOutputLatency()) : 0;
       if (t !== lastT) {
         lastT = t;
         const idx = findActiveLyricIndex(lines, t);
@@ -137,7 +139,7 @@ export const LyricsStage = memo(function LyricsStage({ lines, audioRef, duration
   return (
     <div
       ref={containerRef}
-      className={`lyr-stage relative h-full overflow-y-auto overscroll-contain ${fs ? "lyr-mask-fs" : "lyr-mask-card"} ${verified ? "" : "lyr-approx"}`}
+      className={`lyr-stage relative h-full overflow-y-auto overscroll-contain ${fs ? "lyr-mask-fs" : "lyr-mask-card"}`}
       data-sync={verified ? "verified" : "approximate"}
       data-testid={`lyrics-stage-${variant}`}
     >
@@ -166,7 +168,17 @@ export const LyricsStage = memo(function LyricsStage({ lines, audioRef, duration
               {instr ? (
                 <span className="lyr-dots" aria-label="Instrumental"><i /><i /><i /></span>
               ) : (
-                <span className="lyr-text">{line.text}</span>
+                <span className="lyr-text">
+                  {wordsByLine[i].map((word, wordIndex) => (
+                    <span key={wordIndex}>
+                      {wordIndex > 0 ? " " : ""}
+                      <span className="lyr-word" style={{
+                        "--word-start": word.start,
+                        "--word-span": word.span,
+                      } as React.CSSProperties}>{word.text}</span>
+                    </span>
+                  ))}
+                </span>
               )}
             </button>
           );
@@ -196,9 +208,6 @@ export function LyricsCard({ song, lines, audioRef, duration, onSeek, onFullscre
             <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] lyr-ink-soft"><Music className="h-3.5 w-3.5" /> Lyrics</p>
             <p className="truncate text-base font-extrabold lyr-ink">{song.title}</p>
             <p className="truncate text-xs lyr-ink-soft">{song.artist}</p>
-            {lines.length > 0 && !isTimingVerified(song.lyrics_review_status) && (
-              <p className="mt-0.5 text-[10px] font-semibold lyr-ink-soft" data-testid="lyrics-approx-badge">≈ Waktu lirik perkiraan</p>
-            )}
           </div>
           {lines.length > 0 && (
             <button type="button" onClick={onFullscreen} className="lyr-chip" aria-label="Lirik layar penuh">

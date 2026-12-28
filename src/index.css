@@ -1316,6 +1316,8 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
 :root {
   --lyrics-surface: 240 30% 5%;
   --lyrics-ink: 0 0% 100%;
+  --lyrics-highlight: 43 94% 74%;
+  --lyrics-highlight-edge: 32 93% 61%;
 }
 .lyr-ink { color: hsl(var(--lyrics-ink)); }
 .lyr-ink-soft { color: hsl(var(--lyrics-ink) / 0.62); }
@@ -1344,16 +1346,17 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
 .lyr-line.is-past { opacity: 0.22; }
 .lyr-line:hover { opacity: 0.6; filter: none; }
 .lyr-line.is-active { opacity: 1; transform: scale(1.04); filter: none; }
-.lyr-line.is-active .lyr-text {
-  background-image:
-    linear-gradient(105deg, transparent 38%, hsl(var(--lyrics-ink) / 0.95) 50%, transparent 62%),
-    linear-gradient(90deg, hsl(var(--lyrics-ink)) 0%, hsl(var(--accent)) calc(var(--kp) * 100%), hsl(var(--lyrics-ink) / 0.42) calc(var(--kp) * 100%));
-  background-size: 250% 100%, 100% 100%;
+.lyr-word { display: inline-block; }
+.lyr-line.is-active .lyr-word {
+  --word-fill: clamp(0%, calc((var(--kp) - var(--word-start)) / var(--word-span) * 100%), 100%);
+  background-image: linear-gradient(90deg,
+    hsl(var(--lyrics-highlight)) 0%,
+    hsl(var(--lyrics-highlight-edge)) var(--word-fill),
+    hsl(var(--lyrics-ink) / 0.78) var(--word-fill));
   background-repeat: no-repeat;
   -webkit-background-clip: text; background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 14px hsl(var(--primary) / 0.55));
-  animation: lyr-sweep 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 2px 12px hsl(var(--lyrics-highlight-edge) / 0.22));
 }
 .lyr-line.is-tapped { animation: lyr-tap .45s ease-out; }
 .lyr-line:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
@@ -1367,7 +1370,7 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
 .lyr-enter { animation: lyr-in .65s cubic-bezier(.22,1,.36,1) both; }
 
 /* Card */
-.lyr-card-shell { background: hsl(var(--lyrics-surface)); border: 1px solid hsl(var(--lyrics-ink) / 0.12); box-shadow: 0 18px 50px -20px hsl(var(--primary) / 0.55), inset 0 1px 0 hsl(var(--lyrics-ink) / 0.08); }
+.lyr-card-shell { background: hsl(var(--lyrics-surface)); border: 1px solid hsl(var(--lyrics-highlight) / 0.22); box-shadow: 0 18px 50px -20px hsl(var(--primary) / 0.4), inset 0 1px 0 hsl(var(--lyrics-highlight) / 0.12); }
 .lyr-card-art { position: absolute; inset: -20%; width: 140%; height: 140%; object-fit: cover; filter: blur(38px) saturate(1.3); opacity: .55; transform: scale(1.1); }
 .lyr-card-veil { position: absolute; inset: 0; background: radial-gradient(120% 80% at 15% 0%, hsl(var(--primary) / 0.35), transparent 60%), linear-gradient(180deg, hsl(var(--lyrics-surface) / 0.45), hsl(var(--lyrics-surface) / 0.85)); backdrop-filter: blur(6px); }
 .lyr-chip { display: inline-flex; align-items: center; gap: .35rem; border-radius: 9999px; padding: .5rem .8rem; font-size: .72rem; font-weight: 800; color: hsl(var(--lyrics-ink)); background: hsl(var(--lyrics-ink) / 0.12); border: 1px solid hsl(var(--lyrics-ink) / 0.18); backdrop-filter: blur(10px); transition: transform .15s, background .2s; min-height: 2.25rem; }
@@ -1396,7 +1399,6 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
 .lyr-ctrl-main { width: 4rem; height: 4rem; color: hsl(var(--lyrics-surface)); background: hsl(var(--lyrics-ink)); box-shadow: 0 0 28px hsl(var(--primary) / 0.55); }
 .lyr-ctrl-main:hover { background: hsl(var(--lyrics-ink) / 0.92); }
 
-@keyframes lyr-sweep { 0% { background-position: 160% 0, 0 0; } 55%, 100% { background-position: -60% 0, 0 0; } }
 @keyframes lyr-tap { 0% { transform: scale(1.04); } 40% { transform: scale(.97); background: hsl(var(--lyrics-ink) / 0.1); } 100% { transform: scale(1.04); } }
 @keyframes lyr-dot { 0%, 100% { transform: translateY(0); opacity: .6; } 50% { transform: translateY(-35%); opacity: 1; } }
 @keyframes lyr-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
@@ -1407,7 +1409,7 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
 @keyframes lyr-float { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: .55; } 90% { opacity: .35; } 100% { transform: translateY(-105vh); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .lyr-bg-art, .lyr-glow, .lyr-particle, .lyr-line.is-active .lyr-text, .lyr-line.is-active .lyr-dots i { animation: none !important; }
+  .lyr-bg-art, .lyr-glow, .lyr-particle, .lyr-enter, .lyr-line.is-tapped, .lyr-line.is-active .lyr-dots i { animation: none !important; }
   .lyr-line { transition-duration: .01s; }
 }
 
@@ -1584,9 +1586,6 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
 @keyframes aurora-orbit{to{--aurora-angle:360deg}}
 @media (prefers-reduced-motion:reduce){.aurora-border,.aurora-border-glow{animation:none!important;--aurora-angle:300deg}.aurora-border-glow{opacity:.35}}
-
-/* Lirik yang waktunya belum terverifikasi audio: baris aktif menyala penuh, tanpa sapuan per kata palsu. */
-.lyr-approx .lyr-line.is-active .lyr-text{background-image:linear-gradient(90deg,hsl(var(--lyrics-ink)),hsl(var(--accent)));animation:none}
 
 /* ===== Shop Kredit Game (CreditShop.tsx) ===== */
 .credit-shop {

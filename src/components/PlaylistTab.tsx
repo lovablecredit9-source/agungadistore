@@ -417,6 +417,7 @@ export interface PlaybackState {
   isPlaying: boolean;
   currentTime: number;
   duration: number;
+  audioRef?: React.RefObject<HTMLAudioElement | null>;
 }
 
 interface PlaylistTabProps {
@@ -832,7 +833,7 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
   // Report playback state to parent, throttled so the huge app shell doesn't re-render on every audio tick
   useEffect(() => {
     if (!onPlaybackChange) return;
-    const state = { song: currentSong || null, isPlaying, currentTime, duration };
+    const state = { song: currentSong || null, isPlaying, currentTime, duration, audioRef };
     if (!isPlaying) {
       if (playbackReportRef.current.timer) clearTimeout(playbackReportRef.current.timer);
       playbackReportRef.current.timer = null;
@@ -853,7 +854,7 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
     playbackReportRef.current.timer = setTimeout(() => {
       playbackReportRef.current.timer = null;
       playbackReportRef.current.lastAt = Date.now();
-      onPlaybackChange({ song: currentSong || null, isPlaying, currentTime, duration });
+      onPlaybackChange({ song: currentSong || null, isPlaying, currentTime, duration, audioRef });
     }, PLAYBACK_REPORT_INTERVAL_MS - elapsed);
 
     return () => {

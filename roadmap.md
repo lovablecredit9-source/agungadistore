@@ -1,4 +1,8 @@
 # Seller Center roadmap
+## Lirik premium (28 Des 2026)
+- [x] Warna berjalan mengikuti audio di kartu, pemutar penuh, layar penuh, dan panel Lirik Hub; hapus label perkiraan tanpa mengubah status verifikasi.
+- [x] 323 tes lulus: pause/resume, seek, pergantian lagu; browser desktop/ponsel memakai audio uji lokal; TypeScript build OK. Panel Hub diperiksa lewat kode, belum lewat sesi saldo masuk.
+
 - [x] Popup pengumuman Seller dan pilihan sembunyikan tersimpan per akun
 - [x] Tahap 1: Dashboard, Quick Action, Produk (promo, kategori, duplikat, arsip, bulk), Stok atomik
 - [x] Tahap 2: Pesanan (filter, bulk, export/cetak), Keuangan ledger, Rating + balasan, Performa

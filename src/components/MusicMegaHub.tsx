@@ -14,6 +14,7 @@ import { moderateOutgoing } from "@/lib/chat-moderation";
 import AccountAvatar from "@/components/AccountAvatar";
 import AccountStatusBadge from "@/components/AccountStatusBadge";
 import LoginGate from "@/components/LoginGate";
+import { LyricsStage } from "@/components/music/CinematicLyrics";
 
 interface Props {
   visitorId?: string;
@@ -413,24 +414,9 @@ export default function MusicMegaHub({ visitorId, isLoggedIn = false, onLoginReq
     }
   };
 
-  // Lyric sync
-  const currentTime = playbackState?.currentTime ?? 0;
-  const activeLyricIdx = useMemo(() => {
-    if (lyrics.length === 0) return -1;
-    let idx = -1;
-    for (let i = 0; i < lyrics.length; i++) {
-      if (Number(lyrics[i].time_seconds) <= currentTime + 0.3) idx = i;
-      else break;
-    }
-    return idx;
-  }, [lyrics, currentTime]);
-
-  const lyricListRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (modal !== "lyrics" || activeLyricIdx < 0) return;
-    const el = lyricListRef.current?.children[activeLyricIdx] as HTMLElement | undefined;
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [activeLyricIdx, modal]);
+  // Share the real audio clock, not the throttled shell playback time.
+  const emptyAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lyricLines = useMemo(() => lyrics.map(line => ({ ...line, time_seconds: Number(line.time_seconds) })), [lyrics]);
 
   // Visualizer bars (in mini card)
   const visualizerRef = useRef<HTMLDivElement>(null);
@@ -942,17 +928,16 @@ export default function MusicMegaHub({ visitorId, isLoggedIn = false, onLoginReq
                     {!currentSong ? <p className="text-center text-sm text-muted-foreground py-8">Putar lagu dulu.</p> :
                      lyrics.length === 0 ? <p className="text-center text-sm text-muted-foreground py-8">Lirik belum tersedia untuk lagu ini.</p> :
                     (
-                      <div ref={lyricListRef} className="space-y-1.5 max-h-[60vh] overflow-y-auto">
-                        {lyrics.map((line, i) => (
-                          <p key={line.id}
-                            className={`text-center py-1.5 px-2 rounded-lg transition-all ${
-                              i === activeLyricIdx ? "text-white font-black text-base bg-gradient-to-r from-indigo-500/40 to-purple-500/40 scale-105 shadow-lg" :
-                              i < activeLyricIdx ? "text-muted-foreground/50 text-xs" :
-                              "text-foreground/70 text-sm"
-                            }`}>
-                            {line.text}
-                          </p>
-                        ))}
+                      <div className="lyr-card-shell h-[min(55vh,420px)] overflow-hidden rounded-3xl">
+                        <LyricsStage
+                          lines={lyricLines}
+                          audioRef={playbackState?.audioRef ?? emptyAudioRef}
+                          duration={playbackState?.duration ?? 0}
+                          onSeek={value => window.dispatchEvent(new CustomEvent("music:control", { detail: { action: "seek", value } }))}
+                          variant="card"
+                          songKey={currentSongId!}
+                          verified={false}
+                        />
                       </div>
                     )}
                   </div>
