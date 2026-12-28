@@ -1,4 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+
+// Persen diskon event global untuk request ini (diisi di awal handler). Harga gem dipotong persen event;
+// pada harga hadiah samping, persen terbesar antara diskon roda dan event yang menang (tidak ditumpuk).
+let EVENT_PCT = 0;
+const evGem = (n: number) => applyEventDiscount(n, EVENT_PCT).final;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -40,7 +46,7 @@ const DISCOUNT_SEGMENTS = [
 const ALL_DISCOUNTS = DISCOUNT_SEGMENTS.map((d) => d.value);
 
 function spinCostFor(_spinsUsed: number) {
-  return SPIN_COST;
+  return evGem(SPIN_COST);
 }
 
 // Pool hadiah samping. Selain item streak & kredit, ada voucher Lucky Royale
@@ -132,7 +138,7 @@ function sideItems(seed: number, purchased: string[], discount: number) {
   const available = pool.filter((p) => !purchased.includes(p.id)).slice(0, SIDE_COUNT);
   return available.map((p) => ({
     ...p,
-    finalGem: Math.max(1, Math.ceil(p.gem * (1 - discount / 100))),
+    finalGem: Math.max(1, Math.ceil(p.gem * (1 - Math.max(discount, EVENT_PCT) / 100))),
   }));
 }
 
@@ -161,6 +167,7 @@ Deno.serve(async (req) => {
     if (!visitorId) return Response.json({ error: "visitorId required" }, { status: 400, headers: corsHeaders });
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    EVENT_PCT = await getEventDiscountPct(admin);
 
     // Cari akun saldo aktif untuk visitor (untuk berbagi status upgrade antar perangkat).
     const { data: blhRow } = await admin
@@ -199,8 +206,8 @@ Deno.serve(async (req) => {
     let perMax = limitUpgrade.max;
     const upgradeInfo = () => ({
       limitUpgrade,
-      upgradeMonthlyGem: UPGRADE_MONTHLY_GEM,
-      upgradePermanentGem: UPGRADE_PERMANENT_GEM,
+      upgradeMonthlyGem: evGem(UPGRADE_MONTHLY_GEM),
+      upgradePermanentGem: evGem(UPGRADE_PERMANENT_GEM),
       defaultMax: DEFAULT_MAX,
       upgradedMax: UPGRADED_MAX,
     });
@@ -260,10 +267,10 @@ Deno.serve(async (req) => {
         totalSaved: 0,
         claims: [],
         gems: 0,
-        refreshCost: REFRESH_COST,
-        spinCost: SPIN_COST,
-        nextSpinCost: SPIN_COST,
-        spinCosts: SPIN_COSTS,
+        refreshCost: evGem(REFRESH_COST),
+        spinCost: evGem(SPIN_COST),
+        nextSpinCost: evGem(SPIN_COST),
+        spinCosts: SPIN_COSTS.map(evGem),
         luckyBaseGem: LUCKY_BASE_GEM,
         items: [],
         segments: ALL_DISCOUNTS,
@@ -325,10 +332,10 @@ Deno.serve(async (req) => {
         totalSaved: state!.total_saved || 0,
         claims,
         gems: gemBalance,
-        refreshCost: REFRESH_COST,
+        refreshCost: evGem(REFRESH_COST),
         spinCost: nextSpinCost,
         nextSpinCost,
-        spinCosts: SPIN_COSTS,
+        spinCosts: SPIN_COSTS.map(evGem),
         luckyBaseGem: LUCKY_BASE_GEM,
         items,
         segments: ALL_DISCOUNTS,
@@ -389,10 +396,10 @@ Deno.serve(async (req) => {
       if (state.current_discount <= 0) {
         return Response.json({ error: "Spin dulu untuk dapat diskon." }, { status: 400, headers: corsHeaders });
       }
-      if (gemBalance < REFRESH_COST) {
-        return Response.json({ error: `Butuh ${REFRESH_COST} gem untuk refresh hadiah.` }, { status: 400, headers: corsHeaders });
+      if (gemBalance < evGem(REFRESH_COST)) {
+        return Response.json({ error: `Butuh ${evGem(REFRESH_COST)} gem untuk refresh hadiah.` }, { status: 400, headers: corsHeaders });
       }
-      { const { error: gemDeductErr } = await admin.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -(REFRESH_COST) });
+      { const { error: gemDeductErr } = await admin.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -(evGem(REFRESH_COST)) });
         if (gemDeductErr) return Response.json({ error: "Gems tidak cukup atau gagal dipotong. Coba lagi." }, { status: 400, headers: corsHeaders }); }
       const newSeed = Math.floor(Math.random() * 1_000_000_000);
       const { data: updated } = await admin
@@ -563,7 +570,7 @@ Deno.serve(async (req) => {
         return Response.json({ error: "Kamu sudah punya upgrade batas beli permanen." }, { status: 400, headers: corsHeaders });
       }
       const isPermanent = plan === "permanent";
-      const cost = isPermanent ? UPGRADE_PERMANENT_GEM : UPGRADE_MONTHLY_GEM;
+      const cost = evGem(isPermanent ? UPGRADE_PERMANENT_GEM : UPGRADE_MONTHLY_GEM);
       if (gemBalance < cost) {
         return Response.json({ error: `Butuh ${cost} gem untuk upgrade ini.` }, { status: 400, headers: corsHeaders });
       }

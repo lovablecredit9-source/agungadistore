@@ -1,5 +1,6 @@
 // Booster Poin game: katalog harga, status akun, dan pembelian — semuanya ditentukan server.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 
 const cors = {
@@ -28,8 +29,15 @@ Deno.serve(async (req) => {
     ]);
     // Harga dihitung di server dari tabel konfigurasi (sama dengan rumus RPC pembelian).
     const prices: Record<string, number> = {};
-    for (const t of tiers || []) for (const d of durations || []) prices[`${t.multiplier}:${d.key}`] = Math.ceil(t.base_gems * Number(d.price_factor));
-    const catalog = { tiers: tiers || [], durations: durations || [], prices };
+    // Diskon event global dipotong di sini dan di RPC `buy_point_booster` (rumus sama: potongan dibulatkan ke bawah).
+    const evPct = await getEventDiscountPct(admin);
+    const listPrices: Record<string, number> = {};
+    for (const t of tiers || []) for (const d of durations || []) {
+      const list = Math.ceil(t.base_gems * Number(d.price_factor));
+      listPrices[`${t.multiplier}:${d.key}`] = list;
+      prices[`${t.multiplier}:${d.key}`] = applyEventDiscount(list, evPct).final;
+    }
+    const catalog = { tiers: tiers || [], durations: durations || [], prices, listPrices, eventPct: evPct };
 
     if (body.action === "catalog") return json({ ok: true, ...catalog });
 

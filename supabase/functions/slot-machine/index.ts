@@ -1,5 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -296,7 +297,9 @@ Deno.serve(async (req) => {
     const { data: banned } = await supabase.rpc("is_account_banned", { p_visitor_id: visitorId });
     if (banned) return new Response(JSON.stringify({ error: "Akun Anda dibanned. Tidak bisa bermain." }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-    const cost = TIER_COSTS[tier];
+    const evPct = await getEventDiscountPct(supabase);
+    const listCost = TIER_COSTS[tier];
+    const cost = applyEventDiscount(listCost, evPct).final;
 
     // Cek status unlimited (per visitor row tetap relevan untuk paket unlimited)
     const { data: gc } = await supabase
@@ -371,7 +374,7 @@ Deno.serve(async (req) => {
       payout,
       winningLines,
       bestLine: bestLine?.name || null,
-      tier, cost, luck, record: data,
+      tier, cost, listCost, eventPct: evPct, luck, record: data,
     }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
   } catch (e: any) {
     return new Response(JSON.stringify({ error: e.message }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });

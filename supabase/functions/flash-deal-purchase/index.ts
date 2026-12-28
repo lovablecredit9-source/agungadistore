@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -147,6 +148,7 @@ Deno.serve(async (req) => {
       ]);
 
       const claimedToday = new Set((redemptions ?? []).map((r: any) => r.deal_id));
+      const evPct = await getEventDiscountPct(admin);
 
       const all = (deals ?? []).map((d: any) => {
         const needsPremium = !!d.requires_premium;
@@ -155,6 +157,11 @@ Deno.serve(async (req) => {
         const premiumOk = !needsPremium || isPremium;
         return {
           ...d,
+          // Diskon event global: persen koin yang terbesar menang; harga gem dipotong persen event
+          list_discount_pct: d.discount_pct,
+          discount_pct: Math.max(Number(d.discount_pct) || 0, evPct),
+          list_cost_gems: d.cost_gems,
+          cost_gems: d.cost_gems > 0 ? applyEventDiscount(d.cost_gems, evPct).final : d.cost_gems,
           claimed_today: claimed,
           owned,
           can_purchase: premiumOk && !claimed && !owned,
@@ -207,8 +214,10 @@ Deno.serve(async (req) => {
         return Response.json({ error: `Hanya bisa beli ${deal.daily_limit}x per hari. Coba lagi besok!` }, { status: 400, headers: corsHeaders });
       }
 
-      const coinCost = Math.floor(deal.original_cost * (1 - deal.discount_pct / 100));
-      const gemCost = deal.cost_gems || 0;
+      const evPct = await getEventDiscountPct(admin);
+      const effPct = Math.max(Number(deal.discount_pct) || 0, evPct);
+      const coinCost = Math.floor(deal.original_cost * (1 - effPct / 100));
+      const gemCost = deal.cost_gems > 0 ? applyEventDiscount(deal.cost_gems, evPct).final : 0;
 
       // Get streak (still needed for rewards)
       const { data: streak } = await admin.from("daily_streaks").select("*").eq("visitor_id", visitorId).maybeSingle();

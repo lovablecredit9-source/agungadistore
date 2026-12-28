@@ -1,4 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+
+// Harga flash sale reward setelah diskon event global (0 tetap 0); yang lebih murah menang, tidak ditumpuk
+const evCost = (n: number, pct: number) => (Number(n) > 0 ? applyEventDiscount(Number(n), pct).final : Number(n) || 0);
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -200,9 +204,11 @@ Deno.serve(async (req) => {
         admin.from("mystery_box_drops").select("*").eq("drop_date", today).order("slot_index"),
       ]);
 
+      const evPct = await getEventDiscountPct(admin);
+      const withEvent = (s: any) => ({ ...s, list_cost_coins: s.cost_coins, list_cost_gems: s.cost_gems, cost_coins: evCost(s.cost_coins, evPct), cost_gems: evCost(s.cost_gems, evPct) });
       return Response.json({
-        active: active ?? [],
-        upcoming: upcoming ?? [],
+        active: (active ?? []).map(withEvent),
+        upcoming: (upcoming ?? []).map(withEvent),
         mystery_drops: drops ?? [],
         date: today,
         server_time: nowIso,
@@ -236,7 +242,7 @@ Deno.serve(async (req) => {
 
       let costPaid = 0;
       if (paymentMethod === "gem") {
-        const cost = sale.cost_gems || 0;
+        const cost = evCost(sale.cost_gems || 0, await getEventDiscountPct(admin));
         const { data: gemTotal } = await admin.rpc("get_account_gems", { p_visitor_id: visitorId });
         if ((Number(gemTotal) || 0) < cost) return Response.json({ error: `Gem kurang. Butuh ${cost} 💎` }, { status: 400, headers: corsHeaders });
         { const { error: gemDeductErr } = await admin.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -(cost) });
@@ -244,7 +250,7 @@ Deno.serve(async (req) => {
         await admin.from("gem_transactions").insert({ visitor_id: visitorId, amount: -cost, type: "auto_flash_sale", description: `Flash Sale: ${sale.title}` });
         costPaid = cost;
       } else {
-        const cost = sale.cost_coins || 0;
+        const cost = evCost(sale.cost_coins || 0, await getEventDiscountPct(admin));
         if ((streak.streak_coins || 0) < cost) return Response.json({ error: `Koin kurang. Butuh ${cost} 🪙` }, { status: 400, headers: corsHeaders });
         await admin.from("daily_streaks").update({ streak_coins: streak.streak_coins - cost }).eq("id", streak.id);
         costPaid = cost;

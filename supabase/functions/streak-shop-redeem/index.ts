@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -36,15 +37,20 @@ function dailyDealIds(items: any[]): string[] {
   return out;
 }
 
-function effectivePrice(item: any, dealIds: string[]) {
+function effectivePrice(item: any, dealIds: string[], evPct = 0) {
   const now = Date.now();
+  let best: { coins: number; source: "flash" | "daily" | "normal" | "event"; endsAt: string | null } = { coins: item.cost_coins, source: "normal", endsAt: null };
   if (item.sale_price_coins && item.sale_ends_at && new Date(item.sale_ends_at).getTime() > now) {
-    return { coins: item.sale_price_coins, source: "flash" as const, endsAt: item.sale_ends_at };
+    best = { coins: item.sale_price_coins, source: "flash", endsAt: item.sale_ends_at };
+  } else if (dealIds.includes(item.id)) {
+    best = { coins: Math.round(item.cost_coins * (100 - DAILY_DEAL_PCT) / 100), source: "daily", endsAt: endOfDayWIB() };
   }
-  if (dealIds.includes(item.id)) {
-    return { coins: Math.round(item.cost_coins * (100 - DAILY_DEAL_PCT) / 100), source: "daily" as const, endsAt: endOfDayWIB() };
+  // Diskon event global: harga terendah yang menang (tidak ditumpuk dengan flash/daily deal)
+  if (evPct > 0) {
+    const ev = applyEventDiscount(item.cost_coins, evPct).final;
+    if (ev < best.coins) best = { coins: ev, source: "event", endsAt: null };
   }
-  return { coins: item.cost_coins, source: "normal" as const, endsAt: null };
+  return best;
 }
 
 const COSMETIC = (t: string) => t.startsWith("cosmetic_");
@@ -105,6 +111,8 @@ Deno.serve(async (req) => {
     if (!visitorId || typeof visitorId !== "string") return ok({ error: "visitorId required" }, 400);
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
+    const evPct = await getEventDiscountPct(admin);
+
     // ---------- CATALOG ----------
     if (action === "catalog") {
       const [{ data: items }, { data: streak }, plus, { data: inv }] = await Promise.all([
@@ -117,9 +125,9 @@ Deno.serve(async (req) => {
       const owned = new Map((inv || []).map((r: any) => [r.item_id, r.quantity]));
       const cur = streak?.current_streak || 0;
       const list = (items || []).map((it: any) => {
-        const p = effectivePrice(it, dealIds);
+        const p = effectivePrice(it, dealIds, evPct);
         return {
-          ...it, price_coins: p.coins, price_source: p.source, price_ends_at: p.endsAt,
+          ...it, list_cost_gems: it.cost_gems, cost_gems: it.cost_gems > 0 ? applyEventDiscount(it.cost_gems, evPct).final : it.cost_gems, price_coins: p.coins, price_source: p.source, price_ends_at: p.endsAt,
           locked_streak: cur < (it.required_streak || 0), locked_plus: !!it.plus_only && !plus,
           owned_qty: owned.get(it.id) || 0,
         };
@@ -218,14 +226,14 @@ Deno.serve(async (req) => {
     }
 
     const { data: allItems } = await admin.from("streak_shop_items").select("id, plus_only, cost_coins").eq("is_active", true);
-    const price = effectivePrice(item, dailyDealIds(allItems || []));
+    const price = effectivePrice(item, dailyDealIds(allItems || []), evPct);
     const coins = streak.streak_coins || 0;
     let costPaidCoins = 0;
     let costPaidGems = 0;
 
     // Deduct payment FIRST (atomic conditional update for coins)
     if (payMethod === "gem") {
-      const gemCost = item.cost_gems || 0;
+      const gemCost = item.cost_gems > 0 ? applyEventDiscount(item.cost_gems, evPct).final : 0;
       if (gemCost <= 0) return ok({ error: "Pembayaran gem belum tersedia untuk item ini" });
       const { data: accountGems } = await admin.rpc("get_account_gems", { p_visitor_id: visitorId });
       const userGems = Number(accountGems) || 0;

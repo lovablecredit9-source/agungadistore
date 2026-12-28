@@ -1,5 +1,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+
+// Harga tier setelah diskon event global (server menentukan harga; tampilan memakai nilai yang sama)
+function discountTier(t: any, pct: number) {
+  const d = (n: number) => (Number(n) > 0 ? applyEventDiscount(Number(n), pct).final : Number(n) || 0);
+  return { ...t, list_cost_coins: t.cost_coins, list_cost_gems: t.cost_gems, list_cost_balance: t.cost_balance, cost_coins: d(t.cost_coins), cost_gems: d(t.cost_gems), cost_balance: d(t.cost_balance), event_pct: pct };
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -64,7 +71,8 @@ Deno.serve(async (req) => {
         admin.from("streak_wheel_spins").select("reward_label, reward_type, reward_value, is_jackpot, created_at").eq("visitor_id", visitorId).order("created_at", { ascending: false }).limit(10),
       ]);
       const pityData = pity.data || { spins_since_jackpot: 0, total_jackpots: 0, total_spins: 0, free_spin_used_per_tier: {} };
-      const tiers = tiersRes.data || [];
+      const evPct = await getEventDiscountPct(admin);
+      const tiers = (tiersRes.data || []).map((t: any) => discountTier(t, evPct));
       const allSegments = segs.data || [];
 
       // Group segments by tier
@@ -99,8 +107,9 @@ Deno.serve(async (req) => {
       if (!tierKey) return Response.json({ error: "Tier wajib dipilih" }, { status: 400, headers: corsHeaders });
 
       // Get tier config
-      const { data: tier } = await admin.from("streak_wheel_tier_config").select("*").eq("tier_key", tierKey).eq("is_active", true).maybeSingle();
-      if (!tier) return Response.json({ error: "Tier tidak ditemukan" }, { status: 404, headers: corsHeaders });
+      const { data: tierRaw } = await admin.from("streak_wheel_tier_config").select("*").eq("tier_key", tierKey).eq("is_active", true).maybeSingle();
+      if (!tierRaw) return Response.json({ error: "Tier tidak ditemukan" }, { status: 404, headers: corsHeaders });
+      const tier: any = discountTier(tierRaw, await getEventDiscountPct(admin));
 
       // Get pity
       const { data: existingPity } = await admin.from("streak_wheel_pity").select("*").eq("visitor_id", visitorId).maybeSingle();

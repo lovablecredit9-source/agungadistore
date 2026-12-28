@@ -9,6 +9,8 @@ import { useGameCredits, triggerGameCreditsRefresh } from "./GameCredits";
 import { triggerGameBalanceRefresh } from "./GameBalance";
 import { ServerLuckCard } from "./ServerLuckCard";
 import { awardGamePoints } from "./gameStore";
+import { useDiscountEvent } from "@/hooks/useDiscountEvent";
+import { eventPrice } from "@/lib/discountEvent";
 
 // Symbol IDs - server tetap kirim emoji, kita map ke ikon
 type SymId = "cherry" | "lemon" | "grape" | "bell" | "star" | "gem" | "seven";
@@ -227,7 +229,9 @@ export default function SlotMachineGame() {
   const [freeMode, setFreeMode] = useState(false);
   const { toast } = useToast();
 
+  const { pct: eventPct } = useDiscountEvent();
   const tierInfo = TIERS.find(t => t.key === tier)!;
+  const tierCost = eventPrice(tierInfo.cost, eventPct); // harga akhir dihitung server; ini hanya tampilan
 
   const randomSym = (): SymId => SYMBOL_IDS[Math.floor(Math.random() * SYMBOL_IDS.length)];
 
@@ -285,8 +289,8 @@ export default function SlotMachineGame() {
   const spin = async () => {
     if (freeMode) return simulateSpin();
     if (!visitorId) return toast({ title: "Login dulu", variant: "destructive" });
-    if (!isUnlimited && credits < tierInfo.cost) {
-      return toast({ title: "Kredit tidak cukup", description: `Butuh ${tierInfo.cost} kredit untuk tier ${tierInfo.label}`, variant: "destructive" });
+    if (!isUnlimited && credits < tierCost) {
+      return toast({ title: "Kredit tidak cukup", description: `Butuh ${tierCost} kredit untuk tier ${tierInfo.label}`, variant: "destructive" });
     }
 
     setResult(null);
@@ -387,7 +391,8 @@ export default function SlotMachineGame() {
           >
             <div className="text-[10px] font-bold uppercase opacity-90">{t.label}</div>
             <div className="text-base font-black mt-0.5 flex items-center justify-center gap-1">
-              <Coins className="w-3.5 h-3.5" /> {t.cost}
+              <Coins className="w-3.5 h-3.5" /> {eventPrice(t.cost, eventPct)}
+              {eventPct > 0 && t.cost > eventPrice(t.cost, eventPct) && <span className="text-[10px] font-semibold line-through opacity-70">{t.cost}</span>}
             </div>
           </button>
         ))}
@@ -537,7 +542,7 @@ export default function SlotMachineGame() {
 
         <Button
           onClick={spin}
-          disabled={spinning || (!freeMode && !isUnlimited && credits < tierInfo.cost)}
+          disabled={spinning || (!freeMode && !isUnlimited && credits < tierCost)}
           className={`relative z-10 w-full mt-4 h-14 text-lg font-black border-2 shadow-lg ${
             freeMode
               ? "bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-500 hover:to-teal-600 text-emerald-950 border-emerald-300"
@@ -546,7 +551,7 @@ export default function SlotMachineGame() {
           style={!freeMode ? { boxShadow: "inset 0 2px 4px rgba(255,255,255,0.5), inset 0 -3px 6px rgba(0,0,0,0.3), 0 4px 12px rgba(249,115,22,0.5)" } : undefined}
         >
           {spinning ? <Loader2 className="w-5 h-5 animate-spin mr-2" /> : freeMode ? <Gift className="w-5 h-5 mr-2" /> : <Flame className="w-5 h-5 mr-2" fill="currentColor" />}
-          {spinning ? "SPINNING..." : freeMode ? "PUTAR LATIHAN! (GRATIS)" : `PUTAR! (${tierInfo.cost} kredit)`}
+          {spinning ? "SPINNING..." : freeMode ? "PUTAR LATIHAN! (GRATIS)" : `PUTAR! (${tierCost} kredit)`}
         </Button>
       </div>
 

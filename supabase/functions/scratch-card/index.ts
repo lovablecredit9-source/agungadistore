@@ -1,5 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -317,6 +318,7 @@ Deno.serve(async (req) => {
 
     // Info tier berbayar + saldo user
     if (action === "tiers") {
+      const evPct = await getEventDiscountPct(supabase);
       const [{ data: gems }, { data: streak }] = await Promise.all([
         supabase.rpc("get_account_gems", { p_visitor_id: visitorId }),
         supabase.from("daily_streaks").select("streak_coins").eq("visitor_id", visitorId).maybeSingle(),
@@ -324,7 +326,8 @@ Deno.serve(async (req) => {
       return json({
         tiers: TIERS.map((t) => ({
           id: t.id, name: t.name, emoji: t.emoji, desc: t.desc,
-          coin_cost: t.coin_cost, gem_cost: t.gem_cost,
+          coin_cost: applyEventDiscount(t.coin_cost, evPct).final, gem_cost: applyEventDiscount(t.gem_cost, evPct).final,
+          list_coin_cost: t.coin_cost, list_gem_cost: t.gem_cost, event_pct: evPct,
           prizes: t.pool.map((p) => ({ label: p.label, rarity: p.rarity })),
         })),
         user_gems: Number(gems) || 0,
@@ -337,23 +340,27 @@ Deno.serve(async (req) => {
       const tier = TIERS.find((t) => t.id === tierId);
       if (!tier) return json({ error: "Tier tidak valid" }, 400);
       const payMethod = payment === "gem" ? "gem" : "coin";
+      // Diskon event global dihitung di server (harga yang dibayar = harga yang ditampilkan)
+      const evPct = await getEventDiscountPct(supabase);
+      const gemPrice = applyEventDiscount(tier.gem_cost, evPct).final;
+      const coinPrice = applyEventDiscount(tier.coin_cost, evPct).final;
 
       const { data: streak } = await supabase.from("daily_streaks").select("id, streak_coins").eq("visitor_id", visitorId).maybeSingle();
 
       if (payMethod === "gem") {
         const { data: gems } = await supabase.rpc("get_account_gems", { p_visitor_id: visitorId });
         const have = Number(gems) || 0;
-        if (have < tier.gem_cost) return json({ error: `Gem kurang. Butuh ${tier.gem_cost} 💎, kamu punya ${have} 💎` }, 400);
-        const { error: gemErr } = await supabase.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -tier.gem_cost });
+        if (have < gemPrice) return json({ error: `Gem kurang. Butuh ${gemPrice} 💎, kamu punya ${have} 💎` }, 400);
+        const { error: gemErr } = await supabase.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -gemPrice });
         if (gemErr) return json({ error: `Gagal potong Gem: ${gemErr.message}` }, 400);
         await supabase.from("gem_transactions").insert({
-          visitor_id: visitorId, amount: -tier.gem_cost, type: "scratch_tier", description: `Beli ${tier.name}`,
+          visitor_id: visitorId, amount: -gemPrice, type: "scratch_tier", description: `Beli ${tier.name}`,
         });
       } else {
         if (!streak) return json({ error: "Mulai streak harian dulu untuk dapat koin" }, 400);
         const coins = streak.streak_coins || 0;
-        if (coins < tier.coin_cost) return json({ error: `Koin kurang. Butuh ${tier.coin_cost} 🪙, kamu punya ${coins} 🪙` }, 400);
-        await supabase.from("daily_streaks").update({ streak_coins: coins - tier.coin_cost }).eq("id", streak.id);
+        if (coins < coinPrice) return json({ error: `Koin kurang. Butuh ${coinPrice} 🪙, kamu punya ${coins} 🪙` }, 400);
+        await supabase.from("daily_streaks").update({ streak_coins: coins - coinPrice }).eq("id", streak.id);
       }
 
       const reward = pickFrom(tier.pool);
@@ -370,7 +377,7 @@ Deno.serve(async (req) => {
         success: true,
         tier: tier.id,
         payment: payMethod,
-        cost: payMethod === "gem" ? tier.gem_cost : tier.coin_cost,
+        cost: payMethod === "gem" ? gemPrice : coinPrice,
         reward: { ...reward, voucher_code: voucherCode },
       });
     }

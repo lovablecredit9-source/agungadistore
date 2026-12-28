@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -227,6 +228,7 @@ Deno.serve(async (req) => {
     if (!visitorId) return Response.json({ error: "visitorId required" }, { status: 400, headers: corsHeaders });
 
     const week = weekKeyWIB();
+    const evPct = await getEventDiscountPct(admin); // diskon event global; yang terbesar dengan diskon item yang menang
 
     async function ensureRolls(force = false) {
       if (force) await admin.from("mystery_shop_rolls").delete().eq("visitor_id", visitorId).eq("week_key", week);
@@ -252,12 +254,13 @@ Deno.serve(async (req) => {
 
     if (action === "list" || action === "reroll") {
       if (action === "reroll") {
-        const REROLL_COST = 500;
+        const REROLL_COST = applyEventDiscount(500, evPct).final;
         const streak = await getStreak(admin, visitorId);
         if ((Number(streak?.streak_coins) || 0) < REROLL_COST) return Response.json({ error: `Koin tidak cukup. Butuh ${REROLL_COST} 🪙` }, { headers: corsHeaders });
         await admin.from("daily_streaks").update({ streak_coins: Number(streak.streak_coins) - REROLL_COST }).eq("visitor_id", visitorId);
       }
-      const rolls = await ensureRolls(action === "reroll");
+      const rawRolls = await ensureRolls(action === "reroll");
+      const rolls = rawRolls.map((r: any) => ({ ...r, list_discount_percent: r.discount_percent, discount_percent: Math.max(Number(r.discount_percent) || 0, evPct), event_pct: evPct }));
       const [{ data: gems }, streak] = await Promise.all([
         admin.rpc("get_account_gems", { p_visitor_id: visitorId }),
         getStreak(admin, visitorId),
@@ -271,7 +274,7 @@ Deno.serve(async (req) => {
         rolls,
         gems: Number(gems) || 0,
         coins: streak?.streak_coins || 0,
-        rerollCost: 500,
+        rerollCost: applyEventDiscount(500, evPct).final,
         resetAt,
       }, { headers: corsHeaders });
     }
@@ -285,7 +288,8 @@ Deno.serve(async (req) => {
       if (roll.week_key !== week) return Response.json({ error: "Penawaran sudah kedaluwarsa" }, { headers: corsHeaders });
       if (roll.purchased) return Response.json({ error: "Item sudah dibeli minggu ini" }, { headers: corsHeaders });
 
-      const mult = (100 - roll.discount_percent) / 100;
+      const effDiscount = Math.max(Number(roll.discount_percent) || 0, evPct);
+      const mult = (100 - effDiscount) / 100;
       const priceGems = Math.max(0, Math.round(roll.base_price_gems * mult));
       const priceCoins = Math.max(0, Math.round(roll.base_price_coins * mult));
 
@@ -308,13 +312,13 @@ Deno.serve(async (req) => {
 
       return Response.json({
         success: true,
-        message: `🎁 ${roll.item_label} berhasil dibeli (diskon ${roll.discount_percent}%)!`,
+        message: `🎁 ${roll.item_label} berhasil dibeli (diskon ${effDiscount}%)!`,
       }, { headers: corsHeaders });
     }
 
     // Reset diskon kilat harian pakai gem (tanpa nunggu jam 00:00)
     if (action === "reset_flash_daily") {
-      const COST = 500;
+      const COST = applyEventDiscount(500, evPct).final;
       const { data: g } = await admin.rpc("get_account_gems", { p_visitor_id: visitorId });
       if ((Number(g) || 0) < COST) return Response.json({ error: `Gem tidak cukup. Butuh ${COST} 💎` }, { headers: corsHeaders });
       const today = todayWIB();
@@ -334,7 +338,7 @@ Deno.serve(async (req) => {
       const { count } = await admin.from("flash_deal_redemptions")
         .select("*", { count: "exact", head: true })
         .eq("visitor_id", visitorId).eq("redemption_date", today);
-      return Response.json({ success: true, usedToday: count || 0, resetCost: 500 }, { headers: corsHeaders });
+      return Response.json({ success: true, usedToday: count || 0, resetCost: applyEventDiscount(500, evPct).final }, { headers: corsHeaders });
     }
 
     return Response.json({ error: "Action tidak valid" }, { status: 400, headers: corsHeaders });

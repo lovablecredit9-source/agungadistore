@@ -1,4 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { getEventDiscountPct } from "../_shared/event-discount.ts";
+
+// Persen diskon event global untuk request ini (diisi di awal handler). Dipakai bersama diskon member tier: yang terbesar menang.
+let EVENT_PCT = 0;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,12 +24,17 @@ function getWIBWeekStart(): string {
 }
 
 // MEMBER TIER calculation based on lifetime spending
-function calculateTier(totalSpent: number): { tier: string; discount: number; icon: string; nextTier?: string; nextRequired?: number } {
+function calculateTierBase(totalSpent: number): { tier: string; discount: number; icon: string; nextTier?: string; nextRequired?: number } {
   if (totalSpent >= 50000) return { tier: "Diamond", discount: 25, icon: "💎" };
   if (totalSpent >= 20000) return { tier: "Gold", discount: 15, icon: "🥇", nextTier: "Diamond", nextRequired: 50000 };
   if (totalSpent >= 5000) return { tier: "Silver", discount: 10, icon: "🥈", nextTier: "Gold", nextRequired: 20000 };
   if (totalSpent >= 1000) return { tier: "Bronze", discount: 5, icon: "🥉", nextTier: "Silver", nextRequired: 5000 };
   return { tier: "Newbie", discount: 0, icon: "🌱", nextTier: "Bronze", nextRequired: 1000 };
+}
+
+function calculateTier(totalSpent: number) {
+  const t = calculateTierBase(totalSpent);
+  return { ...t, tier_discount: t.discount, event_pct: EVENT_PCT, discount: Math.max(t.discount, EVENT_PCT) };
 }
 
 async function getDisplayName(admin: any, visitorId: string): Promise<string> {
@@ -153,6 +162,7 @@ Deno.serve(async (req) => {
     const visitorId = body?.visitorId || url.searchParams.get("visitorId");
     if (!visitorId) return Response.json({ error: "visitorId required" }, { status: 400, headers: corsHeaders });
 
+    EVENT_PCT = await getEventDiscountPct(admin);
     const today = getWIBDateStr();
     const week = getWIBWeekStart();
 

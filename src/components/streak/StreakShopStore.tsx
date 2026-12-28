@@ -12,7 +12,7 @@ interface StoreItem {
   id: string; name: string; description: string; icon: string; reward_type: string; reward_value: number;
   cost_coins: number; cost_gems: number; stock: number; rarity: Rarity; category: string; required_streak: number;
   plus_only: boolean; is_featured: boolean; duration_hours: number | null;
-  price_coins: number; price_source: "normal" | "flash" | "daily"; price_ends_at: string | null;
+  price_coins: number; price_source: "normal" | "flash" | "daily" | "event"; price_ends_at: string | null;
   locked_streak: boolean; locked_plus: boolean; owned_qty: number;
 }
 interface InvRow { id: string; item_name: string; icon: string; rarity: Rarity; reward_type: string; quantity: number; is_equipped: boolean; expires_at: string | null; last_applied_date: string | null }

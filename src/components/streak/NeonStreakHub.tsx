@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "@/lib/router-compat";
 import { supabase } from "@/integrations/supabase/client";
+import { useDiscountEvent } from "@/hooks/useDiscountEvent";
+import { eventPrice } from "@/lib/discountEvent";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -138,6 +140,8 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
   const [history, setHistory] = useState<any[]>([]);
   const [powerUps, setPowerUps] = useState<{ extra_life: number; double_xp_until: string | null; time_freeze: number; auto_hint: number }>({ extra_life: 0, double_xp_until: null, time_freeze: 0, auto_hint: 0 });
   const [redeemingPower, setRedeemingPower] = useState<string | null>(null);
+  const { pct: eventPct } = useDiscountEvent(); // diskon event global (tampilan; harga akhir Mystery Box dihitung server)
+  const mysteryGemCost = eventPrice(5, eventPct);
   const [longestStreak, setLongestStreak] = useState(0);
   const [totalClaims, setTotalClaims] = useState(0);
   const [celebrate, setCelebrate] = useState<{ show: boolean; msg: string }>({ show: false, msg: "" });
@@ -248,8 +252,8 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
   }, [visitorId]);
 
   async function openMysteryBox(paymentMethod: "free" | "gem" = "free") {
-    if (paymentMethod === "gem" && gems < 5) {
-      toast({ title: "Gem tidak cukup", description: "Butuh 5 💎 untuk buka extra", variant: "destructive" });
+    if (paymentMethod === "gem" && gems < mysteryGemCost) {
+      toast({ title: "Gem tidak cukup", description: `Butuh ${mysteryGemCost} 💎 untuk buka extra`, variant: "destructive" });
       return;
     }
     setOpening(true);
@@ -258,7 +262,7 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
       if (error || data?.error) {
         toast({ title: "Gagal", description: data?.error || error?.message, variant: "destructive" });
       } else if (data?.alreadyOpened) {
-        toast({ title: "Sudah dibuka", description: "Mystery box gratis hari ini sudah dibuka. Pakai 5💎 untuk buka lagi!" });
+        toast({ title: "Sudah dibuka", description: `Mystery box gratis hari ini sudah dibuka. Pakai ${mysteryGemCost}💎 untuk buka lagi!` });
         setReward(data.reward);
         setBoxOpened(true);
       } else {
@@ -308,7 +312,7 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
       if (!streak) { toast({ title: "Streak tidak ada", description: "Mulai streak dulu", variant: "destructive" }); return; }
 
       if (paymentMethod === "gem") {
-        const cost = p.gemCost;
+        const cost = eventPrice(p.gemCost, eventPct); // diskon event (tampilan sama dengan potongan)
         // Cek total gem hanya pada akun balance yang sedang aktif login
         const { data: totalGemsRpc } = await supabase.rpc("get_account_gems", { p_visitor_id: visitorId });
         const totalGems = Number(totalGemsRpc) || 0;
@@ -345,11 +349,11 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
           description: `Power-Up: ${p.name} (-${cost} 💎)`,
         });
       } else {
-        if ((streak.streak_coins || 0) < p.cost) {
-          toast({ title: "Coins kurang", description: `Butuh ${p.cost} coin (kamu punya ${streak.streak_coins || 0})`, variant: "destructive" });
+        if ((streak.streak_coins || 0) < eventPrice(p.cost, eventPct)) {
+          toast({ title: "Coins kurang", description: `Butuh ${eventPrice(p.cost, eventPct)} coin (kamu punya ${streak.streak_coins || 0})`, variant: "destructive" });
           return;
         }
-        await supabase.from("daily_streaks").update({ streak_coins: (streak.streak_coins || 0) - p.cost }).eq("id", streak.id);
+        await supabase.from("daily_streaks").update({ streak_coins: (streak.streak_coins || 0) - eventPrice(p.cost, eventPct) }).eq("id", streak.id);
       }
 
       // Apply power-up effect
@@ -364,7 +368,7 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
       setPowerUps(next);
       try { localStorage.setItem(`streak_powerups_${visitorId}`, JSON.stringify(next)); } catch {}
 
-      const unit = paymentMethod === "gem" ? `${p.gemCost} 💎` : `${p.cost} 🪙`;
+      const unit = paymentMethod === "gem" ? `${eventPrice(p.gemCost, eventPct)} 💎` : `${eventPrice(p.cost, eventPct)} 🪙`;
       toast({ title: `⚡ ${p.name} aktif!`, description: `${p.desc} (-${unit})` });
       await syncPowerUpsFromServer();
       window.dispatchEvent(new CustomEvent("power-ups-updated"));
@@ -571,12 +575,12 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
               </Button>
               <Button
                 onClick={() => openMysteryBox("gem")}
-                disabled={opening || gems < 5}
+                disabled={opening || gems < mysteryGemCost}
                 className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-black border border-cyan-300/50"
               >
                 {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : (
                   <span className="flex items-center justify-center gap-1.5">
-                    <Gem className="w-4 h-4" /> Buka Extra · 5 💎 (Luck Boost!)
+                    <Gem className="w-4 h-4" /> Buka Extra · {mysteryGemCost} 💎 (Luck Boost!)
                   </span>
                 )}
               </Button>
@@ -782,8 +786,8 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
               <div className="grid grid-cols-2 gap-2 max-h-[40vh] overflow-y-auto">
                 {POWER_UPS.map(p => {
                   const Icon = p.icon;
-                  const canCoin = coins >= p.cost;
-                  const canGem = gems >= p.gemCost;
+                  const canCoin = coins >= eventPrice(p.cost, eventPct);
+                  const canGem = gems >= eventPrice(p.gemCost, eventPct);
                   const busyCoin = redeemingPower === p.id + ":coin";
                   const busyGem = redeemingPower === p.id + ":gem";
                   const anyBusy = busyCoin || busyGem;
@@ -806,9 +810,9 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
                               ? "bg-yellow-500/30 border-yellow-300/60 text-yellow-50 hover:bg-yellow-500/40 active:scale-95"
                               : "bg-black/30 border-white/10 text-white/40 cursor-not-allowed"
                           }`}
-                          title={canCoin ? "Bayar pakai Coin" : `Butuh ${p.cost} coin`}
+                          title={canCoin ? "Bayar pakai Coin" : `Butuh ${eventPrice(p.cost, eventPct)} coin`}
                         >
-                          {busyCoin ? <Loader2 className="w-3 h-3 animate-spin" /> : <><Coins className="w-3 h-3" strokeWidth={2.5} /> {p.cost}</>}
+                          {busyCoin ? <Loader2 className="w-3 h-3 animate-spin" /> : <><Coins className="w-3 h-3" strokeWidth={2.5} /> {eventPrice(p.cost, eventPct)}</>}
                         </button>
                         <button
                           disabled={!canGem || anyBusy}
@@ -818,9 +822,9 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
                               ? "bg-cyan-500/30 border-cyan-300/60 text-cyan-50 hover:bg-cyan-500/40 active:scale-95"
                               : "bg-black/30 border-white/10 text-white/40 cursor-not-allowed"
                           }`}
-                          title={canGem ? "Bayar pakai Gem" : `Butuh ${p.gemCost} gem`}
+                          title={canGem ? "Bayar pakai Gem" : `Butuh ${eventPrice(p.gemCost, eventPct)} gem`}
                         >
-                          {busyGem ? <Loader2 className="w-3 h-3 animate-spin" /> : <><Gem className="w-3 h-3" strokeWidth={2.5} /> {p.gemCost}</>}
+                          {busyGem ? <Loader2 className="w-3 h-3 animate-spin" /> : <><Gem className="w-3 h-3" strokeWidth={2.5} /> {eventPrice(p.gemCost, eventPct)}</>}
                         </button>
                       </div>
                     </div>

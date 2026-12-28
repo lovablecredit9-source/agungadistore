@@ -51,6 +51,9 @@ Deno.serve(async (req) => {
         usedMap[p.deal_id] = (usedMap[p.deal_id] || 0) + 1;
       }
 
+      // Diskon event global untuk semua metode bayar (harga yang ditampilkan = harga yang dipotong server)
+      const listEvPct = await getEventDiscountPct(admin);
+      const evP = (n: number) => (Number(n) > 0 ? applyEventDiscount(Number(n), listEvPct).final : Number(n) || 0);
       return Response.json({
         deals: (deals ?? []).map((d: any) => {
           const used = usedMap[d.id] || 0;
@@ -58,6 +61,8 @@ Deno.serve(async (req) => {
           const stockOk = d.remaining_stock === null || d.remaining_stock > 0;
           return {
             ...d,
+            list_price_coins: d.price_coins, list_price_gems: d.price_gems, list_price_balance: d.price_balance,
+            price_coins: evP(d.price_coins), price_gems: evP(d.price_gems), price_balance: evP(d.price_balance),
             used_today: used,
             remaining_daily: remainingDaily,
             can_purchase: stockOk && remainingDaily > 0,
@@ -100,10 +105,11 @@ Deno.serve(async (req) => {
       }
 
       // Pricing
-      // Diskon event global hanya untuk pembayaran Saldo (Rupiah); harga koin/gem tetap agar tidak bisa "mencetak" mata uang.
-      const price = currency === "coins" ? (deal.price_coins || 0)
-                  : currency === "gems" ? (deal.price_gems || 0)
-                  : applyEventDiscount(Number(deal.price_balance || 0), await getEventDiscountPct(admin)).final;
+      // Diskon event global berlaku untuk semua metode bayar (koin, gem, saldo); server yang menghitung harga akhir.
+      const dealEvPct = await getEventDiscountPct(admin);
+      const price = currency === "coins" ? applyEventDiscount(Number(deal.price_coins || 0), dealEvPct).final
+                  : currency === "gems" ? applyEventDiscount(Number(deal.price_gems || 0), dealEvPct).final
+                  : applyEventDiscount(Number(deal.price_balance || 0), dealEvPct).final;
       if (price <= 0) return Response.json({ error: `Mata uang ${currency} tidak tersedia untuk deal ini` }, { status: 400, headers: corsHeaders });
 
       // Get streak

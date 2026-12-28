@@ -1,4 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+
+// Harga box setelah diskon event global (0 tetap 0). Lelang (bid) sengaja tidak didiskon: nominalnya ditentukan penawar.
+const ev = (n: number, pct: number) => (Number(n) > 0 ? applyEventDiscount(Number(n), pct).final : Number(n) || 0);
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -142,6 +146,7 @@ Deno.serve(async (req) => {
 
     // ====== LIST ======
     if (action === "list") {
+      const evPct = await getEventDiscountPct(admin);
       const today = todayWIB();
       const [boxesRes, openingsRes, auctionsRes, tiersRes, progRes, refRes, refUsesRes, profileRes, streakRes, gemsRes] = await Promise.all([
         admin.from("streak_mystery_boxes").select("*").eq("is_active", true).order("sort_order"),
@@ -191,7 +196,7 @@ Deno.serve(async (req) => {
       }
 
       return new Response(JSON.stringify({
-        mystery_boxes: boxesRes.data || [],
+        mystery_boxes: (boxesRes.data || []).map((b: any) => ({ ...b, list_cost_coins: b.cost_coins, list_cost_gems: b.cost_gems, list_cost_balance: b.cost_balance, cost_coins: ev(b.cost_coins, evPct), cost_gems: ev(b.cost_gems, evPct), cost_balance: ev(b.cost_balance, evPct) })),
         mystery_usage_today: usage,
         auctions: (auctionsRes.data || []).map((a: any) => ({ ...a, my_top_bid: myBids[a.id] || 0 })),
         loyalty_tiers: tiersRes.data || [],
@@ -216,7 +221,8 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: `Limit harian tercapai (${box.daily_limit}/hari)` }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
 
-      const cost = paymentMethod === "coin" ? box.cost_coins : paymentMethod === "gem" ? box.cost_gems : paymentMethod === "balance" ? box.cost_balance : 0;
+      const evPctBox = await getEventDiscountPct(admin);
+      const cost = paymentMethod === "coin" ? ev(box.cost_coins, evPctBox) : paymentMethod === "gem" ? ev(box.cost_gems, evPctBox) : paymentMethod === "balance" ? ev(box.cost_balance, evPctBox) : 0;
       if (paymentMethod === "free" && (box.cost_coins > 0 || box.cost_gems > 0 || box.cost_balance > 0)) {
         return new Response(JSON.stringify({ error: "Box ini tidak gratis" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }

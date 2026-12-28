@@ -1,5 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -142,8 +143,9 @@ Deno.serve(async (req) => {
       const tickets = await getOrCreateTickets(visitorId);
       const luck = await getActiveLuck(visitorId);
       const claimed = await getClaimedPromosToday(visitorId);
-      const promos = PROMOS.map((p) => ({ ...p, available: !claimed.includes(p.code) }));
-      return new Response(JSON.stringify({ tickets, luck, promos }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const evPct = await getEventDiscountPct(supabase);
+      const promos = PROMOS.map((p) => ({ ...p, list_cost: p.cost, cost: applyEventDiscount(p.cost, evPct).final, available: !claimed.includes(p.code) }));
+      return new Response(JSON.stringify({ tickets, luck, promos, event_pct: evPct }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // Beli tiket promo harian (1x/hari/akun per kode)
@@ -158,9 +160,11 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: "Promo ini sudah kamu beli hari ini. Coba lagi besok." }), { status: 400, headers: corsHeaders });
       }
 
+      const evPct = await getEventDiscountPct(supabase);
+      const promoCost = applyEventDiscount(promo.cost, evPct).final;
       const { data: totalGems } = await supabase.rpc("get_account_gems", { p_visitor_id: visitorId });
-      if ((totalGems || 0) < promo.cost) {
-        return new Response(JSON.stringify({ error: `Gems tidak cukup. Butuh ${promo.cost} 💎, kamu punya ${totalGems || 0} 💎` }), { status: 400, headers: corsHeaders });
+      if ((totalGems || 0) < promoCost) {
+        return new Response(JSON.stringify({ error: `Gems tidak cukup. Butuh ${promoCost} 💎, kamu punya ${totalGems || 0} 💎` }), { status: 400, headers: corsHeaders });
       }
 
       // Kunci klaim harian dulu (unik) supaya tidak bisa dobel
@@ -171,13 +175,13 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: "Promo ini sudah kamu beli hari ini. Coba lagi besok." }), { status: 400, headers: corsHeaders });
       }
 
-      const { error: deductErr } = await supabase.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -promo.cost });
+      const { error: deductErr } = await supabase.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -promoCost });
       if (deductErr) {
         await supabase.from("lucky_draw_promo_claims").delete().eq("visitor_id", visitorId).eq("promo_code", promo.code).eq("claim_date", today);
         return new Response(JSON.stringify({ error: deductErr.message || "Gagal potong gems" }), { status: 400, headers: corsHeaders });
       }
       await supabase.from("gem_transactions").insert({
-        visitor_id: visitorId, amount: -promo.cost, type: "lucky_draw_buy",
+        visitor_id: visitorId, amount: -promoCost, type: "lucky_draw_buy",
         description: `Beli ${promo.tickets} tiket Lucky Draw (Promo harian)`,
       });
 
@@ -187,7 +191,7 @@ Deno.serve(async (req) => {
         total_purchased: ticketsRow.total_purchased + promo.tickets,
       }).eq("id", ticketsRow.id).select().single();
 
-      const promos = PROMOS.map((p) => ({ ...p, available: !(claimed.includes(p.code) || p.code === promo.code) }));
+      const promos = PROMOS.map((p) => ({ ...p, list_cost: p.cost, cost: applyEventDiscount(p.cost, evPct).final, available: !(claimed.includes(p.code) || p.code === promo.code) }));
       return new Response(JSON.stringify({ success: true, tickets: updated, promos }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
@@ -199,7 +203,8 @@ Deno.serve(async (req) => {
       if (!pkg) return new Response(JSON.stringify({ error: "Paket tidak ditemukan" }), { status: 404, headers: corsHeaders });
 
       const ticketsRow = await getOrCreateTickets(visitorId);
-      const effectiveCost = pkg.cost_amount;
+      const evPct = await getEventDiscountPct(supabase);
+      const effectiveCost = applyEventDiscount(pkg.cost_amount, evPct).final;
 
       if (pkg.cost_currency === "gems") {
         const { data: totalGems } = await supabase.rpc("get_account_gems", { p_visitor_id: visitorId });
@@ -216,10 +221,10 @@ Deno.serve(async (req) => {
         });
       } else {
         const { data: s } = await supabase.from("daily_streaks").select("id, streak_coins").eq("visitor_id", visitorId).maybeSingle();
-        if (!s || (s.streak_coins || 0) < pkg.cost_amount) {
+        if (!s || (s.streak_coins || 0) < effectiveCost) {
           return new Response(JSON.stringify({ error: "Coins tidak cukup" }), { status: 400, headers: corsHeaders });
         }
-        await supabase.from("daily_streaks").update({ streak_coins: s.streak_coins - pkg.cost_amount }).eq("id", s.id);
+        await supabase.from("daily_streaks").update({ streak_coins: s.streak_coins - effectiveCost }).eq("id", s.id);
       }
 
 

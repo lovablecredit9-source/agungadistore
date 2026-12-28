@@ -1,11 +1,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const SPIN_COST = 50;
+const LIST_SPIN_COST = 50;
 
 // Weighted prizes
 const PRIZES = [
@@ -44,6 +45,7 @@ Deno.serve(async (req) => {
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const today = getToday();
+    const SPIN_COST = applyEventDiscount(LIST_SPIN_COST, await getEventDiscountPct(admin)).final; // diskon event global
 
     if (action === "check") {
       const { data: spins } = await admin
@@ -58,6 +60,7 @@ Deno.serve(async (req) => {
         lastSpin: spins?.[0] || null,
         prizes: PRIZES,
         cost: SPIN_COST,
+        listCost: LIST_SPIN_COST,
       }, { headers: corsHeaders });
     }
 

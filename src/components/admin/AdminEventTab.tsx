@@ -11,14 +11,17 @@ import { countdownParts, eventPhase, eventPrice, formatWib, pad2, type DiscountE
 const COVERED = [
   "Lucky Royale: semua spin, Mystery Box, Akses Token Shop, Jam Hoki, Nyawa Premium, voucher diskon",
   "Membership streak, Premium Toko, Fire Pass (Premium & Misi PRO), Season Pass, Streak Pass, Premium Quest, Power Pack, Premium Anon Chat",
-  "Beli Gem, Kredit Game, Koin Streak, Auto-Klaim Streak, Streak Freeze, Paket Bundel, Storage Musik, Flash Sale Streak (bayar Saldo)",
+  "Beli Gem, Kredit Game, Koin Streak, Auto-Klaim Streak, Streak Freeze, Paket Bundel, Storage Musik",
+  "Game untung-untungan: Scratch Card, Lucky Draw, Slot, Lucky Wheel, Spin Wheel & Mystery Box Streak, Mystery Box Expansion, Faded Wheel, Roda Diskon",
+  "Toko koin/gem: Streak Shop, Mystery Shop, Mega Shop (Battle Pass, skin, group buy), Event Shop, Rotating Shop, Flash Deal & Flash Sale (koin, gem, saldo), Booster Poin",
   "Slot Akun, Slot WA, Sewa Bot WA & Telegram, Server Luck",
   "Confess: kirim pesan, langganan 15 nomor, buka identitas",
   "Pembelian paket yang sama lewat Bot Telegram dan Bot WhatsApp",
 ];
 const NOT_COVERED = [
   "Produk toko/admin dan marketplace seller (sengaja tidak didiskon)",
-  "Game untung-untungan lain (Scratch, Lucky Draw, Slot, roda & Mystery Box Streak) dan toko koin/gem (Streak Shop, Mystery Shop, Booster Poin) — tetap harga normal supaya tidak bisa dipakai mencetak koin/gem",
+  "Tawaran lelang (nominal ditentukan penawar), taruhan PvP, hadiah Gem di Confess (nominal pilihan pengirim), serangan Boss Raid",
+  "Bila dua diskon bertemu (voucher, diskon item, tier member, hadiah roda), yang terbesar dipakai — tidak ditumpuk",
 ];
 
 // datetime-local ⇄ ISO dalam zona WIB (UTC+7)

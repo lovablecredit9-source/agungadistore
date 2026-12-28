@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { useDiscountEvent } from "@/hooks/useDiscountEvent";
+import { eventPrice } from "@/lib/discountEvent";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -71,6 +73,7 @@ export default function LuckyDrawGame() {
   const [prize, setPrize] = useState<any>(null);
   const [copied, setCopied] = useState(false);
   const { toast } = useToast();
+  const { pct: eventPct } = useDiscountEvent();
 
 
   const refresh = async () => {
@@ -222,6 +225,7 @@ export default function LuckyDrawGame() {
                 <div className="flex items-center gap-1 text-xs mt-2 bg-white/20 rounded-full px-2 py-0.5 w-fit">
                   <Gem className="w-3 h-3" />
                   <span className="font-bold">{pr.cost}</span>
+                  {pr.list_cost > pr.cost && <span className="line-through opacity-70">{pr.list_cost}</span>}
                 </div>
                 <div className="text-[9px] mt-1 opacity-90">{pr.available ? "1× hari ini" : "Besok lagi"}</div>
                 {buying === pr.code && <Loader2 className="w-3 h-3 animate-spin mt-1" />}
@@ -250,7 +254,8 @@ export default function LuckyDrawGame() {
               <div className="font-extrabold text-sm mt-1">{pkg.name}</div>
               <div className="flex items-center gap-1 text-xs mt-2 bg-white/20 rounded-full px-2 py-0.5 w-fit">
                 {pkg.cost_currency === "gems" ? <Gem className="w-3 h-3" /> : <Coins className="w-3 h-3" />}
-                <span className="font-bold">{pkg.cost_amount}</span>
+                <span className="font-bold">{eventPrice(pkg.cost_amount, eventPct)}</span>
+                {eventPct > 0 && eventPrice(pkg.cost_amount, eventPct) < pkg.cost_amount && <span className="line-through opacity-70">{pkg.cost_amount}</span>}
               </div>
               {buying === pkg.id && <Loader2 className="w-3 h-3 animate-spin mt-1" />}
             </motion.button>

@@ -1,4 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+
+// Harga setelah diskon event global (0 tetap 0)
+const ev = (n: number, pct: number) => (Number(n) > 0 ? applyEventDiscount(Number(n), pct).final : Number(n) || 0);
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -114,6 +118,7 @@ Deno.serve(async (req) => {
     // ==================== OVERVIEW ====================
     if (action === "overview") {
       await ensureRotation(admin, today);
+      const evPct = await getEventDiscountPct(admin);
 
       const [boxesRes, claimsRes, eventsRes, progRes, rotRes, rotPurchRes, bossRes, attacksRes, gems, coins] = await Promise.all([
         admin.from("streak_daily_mystery_boxes").select("*").eq("is_active", true).order("sort_order"),
@@ -151,7 +156,7 @@ Deno.serve(async (req) => {
       }
 
       return Response.json({
-        boxes: (boxesRes.data || []).map((b: any) => ({ ...b, claimed_today: claimedBoxIds.has(b.id) })),
+        boxes: (boxesRes.data || []).map((b: any) => ({ ...b, list_cost_coins: b.cost_coins, list_cost_gems: b.cost_gems, cost_coins: ev(b.cost_coins, evPct), cost_gems: ev(b.cost_gems, evPct), claimed_today: claimedBoxIds.has(b.id) })),
         events: (eventsRes.data || []).map((e: any) => {
           const p = progMap[e.id];
           return {
@@ -165,8 +170,9 @@ Deno.serve(async (req) => {
           const used = rotPurchCounts[r.id] || 0;
           const left = r.daily_limit - used;
           const item = r.item;
-          const finalCoins = item ? Math.floor(item.base_cost_coins * (1 - r.discount_pct / 100)) : 0;
-          const finalGems = item ? Math.floor(item.base_cost_gems * (1 - r.discount_pct / 100)) : 0;
+          const effPct = Math.max(Number(r.discount_pct) || 0, evPct); // diskon event: yang terbesar menang
+          const finalCoins = item ? Math.floor(item.base_cost_coins * (1 - effPct / 100)) : 0;
+          const finalGems = item ? Math.floor(item.base_cost_gems * (1 - effPct / 100)) : 0;
           return { ...r, item, used_today: used, left_today: left, final_cost_coins: finalCoins, final_cost_gems: finalGems };
         }),
         boss: bossRes?.data ? {
@@ -200,19 +206,22 @@ Deno.serve(async (req) => {
 
       let costPaid = 0;
       let payMethod = "free";
+      const boxEvPct = await getEventDiscountPct(admin);
+      const boxGems = ev(box.cost_gems, boxEvPct);
+      const boxCoins = ev(box.cost_coins, boxEvPct);
       if (!box.is_free) {
         if (paymentMethod === "gem" && box.cost_gems > 0) {
           const userGems = await getGems(admin, visitorId);
-          if (userGems < box.cost_gems) return Response.json({ error: `Gem kurang (${userGems}/${box.cost_gems})` }, { status: 400, headers: corsHeaders });
-          await deductGems(admin, visitorId, box.cost_gems);
-          await admin.from("gem_transactions").insert({ visitor_id: visitorId, amount: -box.cost_gems, type: "mystery_box", description: `Buka ${box.name}` });
-          costPaid = box.cost_gems;
+          if (userGems < boxGems) return Response.json({ error: `Gem kurang (${userGems}/${boxGems})` }, { status: 400, headers: corsHeaders });
+          await deductGems(admin, visitorId, boxGems);
+          await admin.from("gem_transactions").insert({ visitor_id: visitorId, amount: -boxGems, type: "mystery_box", description: `Buka ${box.name}` });
+          costPaid = boxGems;
           payMethod = "gem";
         } else if (box.cost_coins > 0) {
           const s = await getCoins(admin, visitorId);
-          if (s.coins < box.cost_coins) return Response.json({ error: `Coin kurang (${s.coins}/${box.cost_coins})` }, { status: 400, headers: corsHeaders });
-          await admin.from("daily_streaks").update({ streak_coins: s.coins - box.cost_coins }).eq("id", s.id);
-          costPaid = box.cost_coins;
+          if (s.coins < boxCoins) return Response.json({ error: `Coin kurang (${s.coins}/${boxCoins})` }, { status: 400, headers: corsHeaders });
+          await admin.from("daily_streaks").update({ streak_coins: s.coins - boxCoins }).eq("id", s.id);
+          costPaid = boxCoins;
           payMethod = "coin";
         }
       }
@@ -251,8 +260,9 @@ Deno.serve(async (req) => {
       }
 
       const item = active.item;
-      const finalCoins = Math.floor(item.base_cost_coins * (1 - active.discount_pct / 100));
-      const finalGems = Math.floor(item.base_cost_gems * (1 - active.discount_pct / 100));
+      const effPct = Math.max(Number(active.discount_pct) || 0, await getEventDiscountPct(admin)); // diskon event: yang terbesar menang
+      const finalCoins = Math.floor(item.base_cost_coins * (1 - effPct / 100));
+      const finalGems = Math.floor(item.base_cost_gems * (1 - effPct / 100));
 
       let costPaid = 0;
       let payMethod = "coin";

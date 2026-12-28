@@ -1,11 +1,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const GEM_COST = 5; // Cost to open with gems (any time, even if already opened today)
+const LIST_GEM_COST = 5; // Cost to open with gems (any time, even if already opened today)
 
 function getWIBDate(): string {
   const now = new Date();
@@ -67,6 +68,7 @@ Deno.serve(async (req) => {
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const today = getWIBDate();
+    const GEM_COST = applyEventDiscount(LIST_GEM_COST, await getEventDiscountPct(admin)).final; // diskon event global
 
     // FREE path: 1x per day
     if (paymentMethod === "free") {

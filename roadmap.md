@@ -127,3 +127,8 @@
 - [ ] XL normal kembali: terblokir penolakan pembayaran layanan upstream HTTP 402 yang dibungkus HTTP 400; perlu perbaikan layanan oleh provider, bukan isi saldo pengguna.
 - [x] Periksa alternatif xl-ku.my.id: halaman dan skrip publik diperiksa; tombol membuka situs ditambahkan tanpa mengirim nomor otomatis atau mengambil kredensial situs.
 - [ ] Integrasi API XL-KU langsung dan uji nomor pemilik: menunggu dokumentasi API serta izin integrasi dari pengelola; skrip situs memakai header kredensial internal, bukan kontrak API publik.
+
+## Diskon Tahun Baru — "Ikut semua" (dikerjakan)
+- [x] Game untung-untungan & toko koin/gem ikut diskon event (server menghitung, browser hanya menampilkan); 18 fungsi + Booster Poin (SQL) diperbarui dan dideploy.
+- [ ] Toko power-up di NeonStreakHub masih memotong koin/gem dari browser (sudah ada sebelumnya); sebaiknya dipindah ke server.
+- [ ] Uji beli sungguhan saat event aktif (1 Jan 2027 00:00 WIB) belum dilakukan; yang diuji: semua daftar harga pada 0% dan Booster Poin 20→10 pada 50% (dibatalkan).

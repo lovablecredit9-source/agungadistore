@@ -1,4 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+
+// Harga setelah diskon event global (0 tetap 0 = metode bayar tidak tersedia)
+const ev = (n: number, pct: number) => (Number(n) > 0 ? applyEventDiscount(Number(n), pct).final : Number(n) || 0);
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -81,6 +85,7 @@ Deno.serve(async (req) => {
     const visitorId = body?.visitorId || url.searchParams.get("visitorId");
     if (!visitorId) return Response.json({ error: "visitorId required" }, { status: 400, headers: corsHeaders });
     const today = todayStr();
+    const evPct = await getEventDiscountPct(admin);
 
     // ============ LIST ALL ============
     if (action === "list") {
@@ -97,7 +102,7 @@ Deno.serve(async (req) => {
           admin.from("streak_battle_pass_tiers").select("*").eq("season_id", seasons.data.id).order("tier_number"),
           admin.from("streak_battle_pass_progress").select("*").eq("visitor_id", visitorId).eq("season_id", seasons.data.id).maybeSingle(),
         ]);
-        bp = { season: seasons.data, tiers: tiers.data || [], progress: progress.data || { total_spent_coins: 0, is_premium: false, claimed_free_tiers: [], claimed_premium_tiers: [] } };
+        bp = { season: { ...seasons.data, list_premium_cost_coins: seasons.data.premium_cost_coins, list_premium_cost_gems: seasons.data.premium_cost_gems, premium_cost_coins: ev(seasons.data.premium_cost_coins, evPct), premium_cost_gems: ev(seasons.data.premium_cost_gems, evPct) }, tiers: tiers.data || [], progress: progress.data || { total_spent_coins: 0, is_premium: false, claimed_free_tiers: [], claimed_premium_tiers: [] } };
       }
 
       // tradein daily usage
@@ -127,6 +132,7 @@ Deno.serve(async (req) => {
         if (buyers >= it.tier3_buyers) discount = it.tier3_discount_pct;
         else if (buyers >= it.tier2_buyers) discount = it.tier2_discount_pct;
         else if (buyers >= it.tier1_buyers) discount = it.tier1_discount_pct;
+        discount = Math.max(discount, evPct); // diskon event: yang terbesar menang
         const cost = Math.floor(it.base_cost_coins * (1 - discount / 100));
         const gemCost = Math.max(1, Math.floor((it.base_cost_gems || 0) * (1 - discount / 100)));
         return { ...it, buyers_today: buyers, current_discount_pct: discount, current_cost: cost, current_gem_cost: it.base_cost_gems > 0 ? gemCost : 0, already_bought_today: userBoughtToday.has(it.id) };
@@ -137,7 +143,7 @@ Deno.serve(async (req) => {
       return Response.json({
         battle_pass: bp,
         tradein: { recipes: recipes.data || [], usage_today: tradeMap },
-        skins: (skins.data || []).map((s: any) => ({ ...s, owned: ownedMap.has(s.id) })),
+        skins: (skins.data || []).map((s: any) => ({ ...s, list_cost_coins: s.cost_coins, list_cost_gems: s.cost_gems, cost_coins: ev(s.cost_coins, evPct), cost_gems: ev(s.cost_gems, evPct), owned: ownedMap.has(s.id) })),
         group_buy: groupItemsWithStats,
         user_gems: totalGems ?? 0,
         date: today,
@@ -157,13 +163,14 @@ Deno.serve(async (req) => {
       if (existing?.is_premium) return Response.json({ error: "Premium sudah aktif" }, { status: 400, headers: corsHeaders });
 
       if (payMethod === "gem") {
-        const gemCost = season.premium_cost_gems || 0;
+        const gemCost = ev(season.premium_cost_gems || 0, evPct);
         if (gemCost <= 0) return Response.json({ error: "Pembayaran gem belum tersedia" }, { status: 400, headers: corsHeaders });
         const err = await deductGems(admin, visitorId, gemCost, `Battle Pass Premium: ${season.name}`, seasonId);
         if (err) return Response.json({ error: err }, { status: 400, headers: corsHeaders });
       } else {
-        if ((streak.streak_coins || 0) < season.premium_cost_coins) return Response.json({ error: `Butuh ${season.premium_cost_coins} coins` }, { status: 400, headers: corsHeaders });
-        await admin.from("daily_streaks").update({ streak_coins: streak.streak_coins - season.premium_cost_coins }).eq("visitor_id", visitorId);
+        const bpCoinCost = ev(season.premium_cost_coins, evPct);
+        if ((streak.streak_coins || 0) < bpCoinCost) return Response.json({ error: `Butuh ${bpCoinCost} coins` }, { status: 400, headers: corsHeaders });
+        await admin.from("daily_streaks").update({ streak_coins: streak.streak_coins - bpCoinCost }).eq("visitor_id", visitorId);
       }
 
       if (existing) {
@@ -238,18 +245,19 @@ Deno.serve(async (req) => {
 
       let costPaid = 0;
       if (payMethod === "gem") {
-        const gemCost = skin.cost_gems || 0;
+        const gemCost = ev(skin.cost_gems || 0, evPct);
         if (gemCost <= 0) return Response.json({ error: "Pembayaran gem belum tersedia" }, { status: 400, headers: corsHeaders });
         const err = await deductGems(admin, visitorId, gemCost, `Skin: ${skin.name}`, skinId);
         if (err) return Response.json({ error: err }, { status: 400, headers: corsHeaders });
         costPaid = gemCost;
       } else {
         const { data: streak } = await admin.from("daily_streaks").select("*").eq("visitor_id", visitorId).maybeSingle();
-        if ((streak?.streak_coins || 0) < skin.cost_coins) return Response.json({ error: `Butuh ${skin.cost_coins} coins` }, { status: 400, headers: corsHeaders });
-        await admin.from("daily_streaks").update({ streak_coins: streak.streak_coins - skin.cost_coins }).eq("visitor_id", visitorId);
-        costPaid = skin.cost_coins;
+        const skinCoinCost = ev(skin.cost_coins, evPct);
+        if ((streak?.streak_coins || 0) < skinCoinCost) return Response.json({ error: `Butuh ${skinCoinCost} coins` }, { status: 400, headers: corsHeaders });
+        await admin.from("daily_streaks").update({ streak_coins: streak.streak_coins - skinCoinCost }).eq("visitor_id", visitorId);
+        costPaid = skinCoinCost;
         // Track BP spend (only for coin purchases)
-        await trackBpSpend(admin, visitorId, skin.cost_coins);
+        await trackBpSpend(admin, visitorId, skinCoinCost);
       }
 
       await admin.from("streak_skin_purchases").insert({ visitor_id: visitorId, skin_id: skinId, cost_paid: costPaid, payment_method: payMethod });
@@ -274,6 +282,7 @@ Deno.serve(async (req) => {
       if (b >= item.tier3_buyers) discount = item.tier3_discount_pct;
       else if (b >= item.tier2_buyers) discount = item.tier2_discount_pct;
       else if (b >= item.tier1_buyers) discount = item.tier1_discount_pct;
+      discount = Math.max(discount, evPct); // diskon event: yang terbesar menang
       const coinCost = Math.floor(item.base_cost_coins * (1 - discount / 100));
       const gemCost = Math.max(1, Math.floor((item.base_cost_gems || 0) * (1 - discount / 100)));
 
