@@ -7,6 +7,8 @@ export interface MemberCheck {
   state: MemberState;
   status?: string; // status mentah dari Telegram (member, left, kicked, ...)
   error?: string;
+  /** Telegram memberi ID baru bila grup biasa di-upgrade jadi supergrup. */
+  migratedTo?: string;
 }
 
 export interface ForceJoinConfig {
@@ -67,6 +69,10 @@ export async function checkMember(
     const body = await res.json().catch(() => null) as any;
     if (!body?.ok) {
       const desc = String(body?.description || `HTTP ${res.status}`);
+      const migrated = body?.parameters?.migrate_to_chat_id;
+      if (migrated != null && /upgraded to a supergroup/i.test(desc)) {
+        return { state: "error", error: desc.slice(0, 200), migratedTo: String(migrated) };
+      }
       // "user not found"/"PARTICIPANT_ID_INVALID" = belum pernah gabung
       if (/user not found|participant_id_invalid|member not found/i.test(desc)) return { state: "not_joined", status: "left" };
       return { state: "error", error: desc.slice(0, 200) };
@@ -81,6 +87,20 @@ export async function checkMember(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Cek anggota; bila chat sudah pindah ID (grup -> supergrup), cek ulang ke ID baru satu kali. */
+export async function checkMemberFollowMigration(
+  token: string,
+  chatId: string,
+  userId: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = FJ_TIMEOUT_MS,
+): Promise<MemberCheck & { newChatId?: string }> {
+  const first = await checkMember(token, chatId, userId, fetchImpl, timeoutMs);
+  if (!first.migratedTo || first.migratedTo === chatId) return first;
+  const second = await checkMember(token, first.migratedTo, userId, fetchImpl, timeoutMs);
+  return { ...second, newChatId: first.migratedTo };
 }
 
 export function evaluateAccess(channel: MemberCheck, group: MemberCheck): AccessResult {

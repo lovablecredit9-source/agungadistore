@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
-  memberStateFromResult, checkMember, evaluateAccess, isCacheFresh, isOwnerUser,
+  memberStateFromResult, checkMember, checkMemberFollowMigration, evaluateAccess, isCacheFresh, isOwnerUser,
   readForceJoinConfig, isConfigComplete, welcomeText, incompleteText, welcomeKeyboard, type MemberCheck,
 } from "../../supabase/functions/_shared/force-join";
 
@@ -87,5 +87,32 @@ describe("Force Join — owner dan konfigurasi", () => {
   });
   it("nama pengguna di sambutan di-escape", () => {
     expect(welcomeText("<b>x</b>")).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+});
+
+describe("Force Join — grup di-upgrade jadi supergrup", () => {
+  const migrated = { ok: false, description: "Bad Request: group chat was upgraded to a supergroup chat", parameters: { migrate_to_chat_id: -1005893517827 } };
+  it("mengikuti ID baru dan memberi ID itu untuk disimpan", async () => {
+    const f = vi.fn(async (_u: string, init: RequestInit) => {
+      const id = JSON.parse(String(init.body)).chat_id;
+      const body = String(id) === "-5513019682" ? migrated : { ok: true, result: { status: "member" } };
+      return { status: 200, json: async () => body } as Response;
+    }) as unknown as typeof fetch;
+    const r = await checkMemberFollowMigration("T", "-5513019682", "42", f);
+    expect(r).toMatchObject({ state: "joined", newChatId: "-1005893517827" });
+  });
+  it("pengguna yang belum gabung tetap terkunci setelah pindah ID", async () => {
+    const f = vi.fn(async (_u: string, init: RequestInit) => {
+      const id = JSON.parse(String(init.body)).chat_id;
+      const body = String(id) === "-5513019682" ? migrated : { ok: true, result: { status: "left" } };
+      return { status: 200, json: async () => body } as Response;
+    }) as unknown as typeof fetch;
+    const r = await checkMemberFollowMigration("T", "-5513019682", "42", f);
+    expect(r.state).toBe("not_joined");
+  });
+  it("tanpa migrasi tidak mengubah apa pun", async () => {
+    const f = fetchReturning({ ok: true, result: { status: "member" } });
+    const r = await checkMemberFollowMigration("T", "-100", "42", f);
+    expect(r.newChatId).toBeUndefined();
   });
 });

@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyAccountPin, accountHasPin, accountPinVisitorId } from "../_shared/pin.ts";
 import {
-  readForceJoinConfig, isConfigComplete, checkMember, evaluateAccess, isCacheFresh, isOwnerUser,
+  readForceJoinConfig, isConfigComplete, checkMember, checkMemberFollowMigration, evaluateAccess, isCacheFresh, isOwnerUser,
   welcomeText, welcomeKeyboard, grantedText, GRANTED_KB, incompleteText, incompleteKeyboard,
   errorText, ERROR_KB, ownerText, OWNER_WELCOME_KB, type MemberCheck,
 } from "../_shared/force-join.ts";
@@ -4360,9 +4360,17 @@ async function forceJoinGate(admin: any, token: string, cfg: any, update: any): 
 
   if (!fjRow) await ensureChat(admin, token, chat, from, false);
   const [ch, gr] = await Promise.all([
-    checkMember(token, fj.channelId, userId),
-    checkMember(token, fj.groupId, userId),
+    checkMemberFollowMigration(token, fj.channelId, userId),
+    checkMemberFollowMigration(token, fj.groupId, userId),
   ]);
+  // Grup/channel pindah ID (upgrade ke supergrup): simpan ID baru agar pemeriksaan berikutnya langsung benar.
+  if (ch.newChatId || gr.newChatId) {
+    const patch: Record<string, string> = {};
+    if (ch.newChatId) patch.force_join_channel_id = ch.newChatId;
+    if (gr.newChatId) patch.force_join_group_id = gr.newChatId;
+    await admin.from("telegram_bot_config").update(patch).eq("id", cfg.id)
+      .then(() => {}, (e: unknown) => console.error("force join migrate save error", e));
+  }
   const result = evaluateAccess(ch, gr);
   const passed = result === "granted";
   const nowIso = new Date().toISOString();
@@ -4429,7 +4437,7 @@ async function ownerShowForceJoin(admin: any, token: string, chatId: string, edi
   const botId = botUserId(token);
   const botRole = async (id: string) => {
     if (!id) return "—";
-    const r = await checkMember(token, id, botId);
+    const r = await checkMemberFollowMigration(token, id, botId);
     if (r.state === "error") return `⚠️ ${esc(r.error || "gagal")}`;
     return r.status === "administrator" || r.status === "creator" ? "✅ Admin" : r.state === "joined" ? "🟡 Member (bukan admin)" : "❌ Bot belum di dalam";
   };
