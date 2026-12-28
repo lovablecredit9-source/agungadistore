@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -62,6 +63,9 @@ Deno.serve(async (request) => {
       return Response.json({ error: "Paket bot tidak ditemukan" }, { status: 404, headers: corsHeaders });
     }
 
+    // Diskon event global (mis. Tahun Baru) dihitung di server.
+    const finalPrice = applyEventDiscount(pkg.price, await getEventDiscountPct(admin)).final;
+
     // Get balance
     const { data: balanceRow, error: balanceError } = await admin
       .from("user_balances")
@@ -73,15 +77,15 @@ Deno.serve(async (request) => {
       return Response.json({ error: "Akun saldo tidak ditemukan", needLogin: true }, { status: 404, headers: corsHeaders });
     }
 
-    if (balanceRow.balance < pkg.price) {
+    if (balanceRow.balance < finalPrice) {
       return Response.json(
-        { error: `Saldo tidak cukup. Butuh Rp${pkg.price.toLocaleString("id-ID")}, saldo Rp${balanceRow.balance.toLocaleString("id-ID")}` },
+        { error: `Saldo tidak cukup. Butuh Rp${finalPrice.toLocaleString("id-ID")}, saldo Rp${balanceRow.balance.toLocaleString("id-ID")}` },
         { status: 400, headers: corsHeaders }
       );
     }
 
     // Deduct balance
-    const newBalance = balanceRow.balance - pkg.price;
+    const newBalance = balanceRow.balance - finalPrice;
     const { error: updateError } = await admin
       .from("user_balances")
       .update({ balance: newBalance })
@@ -96,7 +100,7 @@ Deno.serve(async (request) => {
     const { error: txError } = await admin.from("balance_transactions").insert({
       visitor_id: visitorId,
       type: "purchase",
-      amount: pkg.price,
+      amount: finalPrice,
       description: `Sewa Bot WA "${botName}" - ${pkg.name}`,
       trx_id: trxId,
     });
@@ -119,7 +123,7 @@ Deno.serve(async (request) => {
         package_id: pkg.id,
         bot_name: botName,
         status: "pending",
-        price_paid: pkg.price,
+        price_paid: finalPrice,
         starts_at: now.toISOString(),
         expires_at: expiresAt.toISOString(),
         session_id: sessionId,

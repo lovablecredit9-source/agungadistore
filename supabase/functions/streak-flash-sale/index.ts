@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isAdminRequest, forbidden } from "../_shared/admin.ts";
 
@@ -99,9 +100,10 @@ Deno.serve(async (req) => {
       }
 
       // Pricing
+      // Diskon event global hanya untuk pembayaran Saldo (Rupiah); harga koin/gem tetap agar tidak bisa "mencetak" mata uang.
       const price = currency === "coins" ? (deal.price_coins || 0)
                   : currency === "gems" ? (deal.price_gems || 0)
-                  : (deal.price_balance || 0);
+                  : applyEventDiscount(Number(deal.price_balance || 0), await getEventDiscountPct(admin)).final;
       if (price <= 0) return Response.json({ error: `Mata uang ${currency} tidak tersedia untuk deal ini` }, { status: 400, headers: corsHeaders });
 
       // Get streak

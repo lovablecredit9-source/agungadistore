@@ -10,6 +10,7 @@ import { Loader2, Coins, Wallet, Snowflake, Gem, Sparkles, Check, Gift, Lock, X 
 import membershipCardLogo from "@/assets/membership-card-logo.png";
 import gemIcon from "@/assets/gem-icon.png";
 import { formatCompactNumber } from "@/lib/utils";
+import { useDiscountEvent } from "@/hooks/useDiscountEvent";
 
 interface Props {
   visitorId: string;
@@ -188,7 +189,10 @@ export default function MembershipShop({ visitorId, onUpdate, category = "coin" 
   const [mainBalance, setMainBalance] = useState(0);
   const [discount, setDiscount] = useState<{ percent: number; expires_at: string } | null>(null);
   // Sama dengan _shared/membership-discount.ts — harga final tetap dihitung server.
-  const finalPrice = (p: number) => p - (discount ? Math.floor((p * discount.percent) / 100) : 0);
+  // Diskon event global (Tahun Baru) tidak ditumpuk dengan voucher: yang terbesar dipakai.
+  const { pct: eventPct } = useDiscountEvent();
+  const effPct = Math.max(discount?.percent ?? 0, eventPct);
+  const finalPrice = (p: number) => p - Math.floor((p * effPct) / 100);
   const [pinDialog, setPinDialog] = useState<{ planId: string } | null>(null);
   const [pin, setPin] = useState("");
   const [dailyClaim, setDailyClaim] = useState<DailyClaimInfo | null>(null);
@@ -413,9 +417,9 @@ export default function MembershipShop({ visitorId, onUpdate, category = "coin" 
             <div className="relative text-center mb-2.5">
               <p className="text-[10px] text-white/85">
                 <Sparkles className="h-2.5 w-2.5 inline -mt-0.5 text-white/60" /> Beli{" "}
-                {discount && <span className="mr-1 text-white/60 line-through">Rp{selected.price_idr.toLocaleString("id-ID")}</span>}
+                {effPct > 0 && <span className="mr-1 text-white/60 line-through">Rp{selected.price_idr.toLocaleString("id-ID")}</span>}
                 <span className="font-black text-white">Rp{finalPrice(selected.price_idr).toLocaleString("id-ID")}</span>
-                {discount && <span className="ml-1 rounded-full bg-white/20 px-1.5 font-black text-white">-{discount.percent}%</span>} dapatkan{" "}
+                {effPct > 0 && <span className="ml-1 rounded-full bg-white/20 px-1.5 font-black text-white">-{effPct}%</span>} dapatkan{" "}
                 {isGem ? (
                   <>
                     <Gem className="h-3 w-3 inline text-cyan-300 -mt-0.5" />{" "}

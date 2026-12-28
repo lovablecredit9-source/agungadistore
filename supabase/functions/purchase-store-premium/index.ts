@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -58,6 +59,10 @@ Deno.serve(async (req) => {
       usedVoucher = { id: v.id, code: v.code };
     }
 
+    // Diskon event global: dipakai bila lebih besar dari voucher; voucher yang kalah tidak dikonsumsi.
+    const eventPct = await getEventDiscountPct(admin);
+    const eventCut = applyEventDiscount(plan.price, eventPct).cut;
+    if (eventCut > discount) { discount = eventCut; usedVoucher = null; }
     const finalPrice = Math.max(0, plan.price - discount);
     if (balRow.balance < finalPrice) return Response.json({ error: "Saldo tidak cukup" }, { status: 400, headers: corsHeaders });
 
@@ -113,7 +118,7 @@ Deno.serve(async (req) => {
       visitor_id: visitorId,
       type: "purchase",
       amount: -finalPrice,
-      description: `Membership Premium Toko: ${plan.name}${usedVoucher ? ` (voucher ${usedVoucher.code} -${discount})` : ""}`,
+      description: `Membership Premium Toko: ${plan.name}${usedVoucher ? ` (voucher ${usedVoucher.code} -${discount})` : discount > 0 ? ` (diskon event ${eventPct}% -${discount})` : ""}`,
     });
 
     // Notifikasi

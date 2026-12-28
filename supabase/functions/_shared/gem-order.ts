@@ -21,16 +21,21 @@ export interface GemPackageLike {
 }
 
 export type GemOrder =
-  | { ok: true; unitPrice: number; totalPrice: number; totalGems: number; totalStreakCoins: number; totalGameCredits: number }
+  | { ok: true; unitPrice: number; listUnitPrice: number; eventDiscountTotal: number; totalPrice: number; totalGems: number; totalStreakCoins: number; totalGameCredits: number }
   | { ok: false; error: string };
 
-export function computeGemOrder(pkg: GemPackageLike, quantity: number): GemOrder {
-  const unitPrice = Math.trunc(Number(pkg.price));
-  if (!Number.isSafeInteger(unitPrice) || unitPrice <= 0) return { ok: false, error: "Harga paket tidak valid" };
+/** `eventPct`: diskon event global (0 = harga normal); dihitung per satuan, dibulatkan ke bawah. */
+export function computeGemOrder(pkg: GemPackageLike, quantity: number, eventPct = 0): GemOrder {
+  const listUnitPrice = Math.trunc(Number(pkg.price));
+  if (!Number.isSafeInteger(listUnitPrice) || listUnitPrice <= 0) return { ok: false, error: "Harga paket tidak valid" };
+  const pct = Math.min(90, Math.max(0, Math.round(Number(eventPct) || 0)));
+  const unitPrice = Math.max(1, listUnitPrice - Math.floor((listUnitPrice * pct) / 100));
   const q = clampGemQuantity(quantity);
   return {
     ok: true,
     unitPrice,
+    listUnitPrice,
+    eventDiscountTotal: (listUnitPrice - unitPrice) * q,
     totalPrice: unitPrice * q,
     totalGems: (Number(pkg.gems) + Number(pkg.bonus_gems || 0)) * q,
     totalStreakCoins: Number(pkg.bonus_streak_coins || 0) * q,

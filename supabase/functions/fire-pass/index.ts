@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isAdminRequest, forbidden } from "../_shared/admin.ts";
 
@@ -503,15 +504,18 @@ Deno.serve(async (req) => {
       const progress = await getOrCreateProgress(admin, visitorId, season.id);
       if (progress.is_premium) return Response.json({ error: "Sudah Premium" }, { status: 400, headers: corsHeaders });
 
+      const evtPct = await getEventDiscountPct(admin); // diskon event global (mis. Tahun Baru)
+      const pGems = applyEventDiscount(Number(season.price_gems), evtPct).final;
+      const pSaldo = applyEventDiscount(Number(season.price_saldo_in), evtPct).final;
       if (method === "gems") {
         const gp = await getGemProfile(admin, visitorId);
-        if (!gp || (gp.gems || 0) < season.price_gems) return Response.json({ error: `Butuh ${season.price_gems} 💎` }, { status: 400, headers: corsHeaders });
-        await admin.from("game_profiles").update({ gems: gp.gems - season.price_gems }).eq("id", gp.id);
+        if (!gp || (gp.gems || 0) < pGems) return Response.json({ error: `Butuh ${pGems} 💎` }, { status: 400, headers: corsHeaders });
+        await admin.from("game_profiles").update({ gems: gp.gems - pGems }).eq("id", gp.id);
       } else {
         const { data: bal } = await admin.from("user_balances").select("id, balance").eq("id", progress.user_balance_id).maybeSingle();
-        if (!bal || (bal.balance || 0) < season.price_saldo_in) return Response.json({ error: `Saldo IN tidak cukup (butuh Rp ${season.price_saldo_in.toLocaleString("id-ID")})` }, { status: 400, headers: corsHeaders });
-        await admin.rpc("consume_main_balance_only", { p_balance_id: bal.id, p_amount: season.price_saldo_in });
-        await admin.from("balance_transactions").insert({ visitor_id: visitorId, amount: -season.price_saldo_in, type: "fire_pass_premium", description: `Fire Pass Premium ${season.name}` });
+        if (!bal || (bal.balance || 0) < pSaldo) return Response.json({ error: `Saldo IN tidak cukup (butuh Rp ${pSaldo.toLocaleString("id-ID")})` }, { status: 400, headers: corsHeaders });
+        await admin.rpc("consume_main_balance_only", { p_balance_id: bal.id, p_amount: pSaldo });
+        await admin.from("balance_transactions").insert({ visitor_id: visitorId, amount: -pSaldo, type: "fire_pass_premium", description: `Fire Pass Premium ${season.name}` });
       }
 
       await admin.from("fire_pass_progress").update({ is_premium: true, premium_activated_at: new Date().toISOString() }).eq("id", progress.id);
@@ -530,8 +534,9 @@ Deno.serve(async (req) => {
       if (!season) return Response.json({ error: "no active season" }, { status: 400, headers: corsHeaders });
       const progress = await getOrCreateProgress(admin, visitorId, season.id);
 
-      const priceSaldo = season.pro_price_saldo_in ?? 30000;
-      const priceGems = season.pro_price_gems ?? 500;
+      const proEvtPct = await getEventDiscountPct(admin); // diskon event global (mis. Tahun Baru)
+      const priceSaldo = applyEventDiscount(season.pro_price_saldo_in ?? 30000, proEvtPct).final;
+      const priceGems = applyEventDiscount(season.pro_price_gems ?? 500, proEvtPct).final;
 
       if (method === "gems") {
         const gp = await getGemProfile(admin, visitorId);

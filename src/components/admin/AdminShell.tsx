@@ -25,6 +25,7 @@ export const ADMIN_NAV: { title: string; items: AdminNavItem[] }[] = [
     { key: "seller", label: "Seller", icon: Store, desc: "Pendaftaran, produk, pesanan, dan kendala penjual." },
     { key: "prodflash", label: "Flash Sale Produk", icon: Zap, desc: "Atur flash sale untuk produk toko." },
     { key: "promo", label: "Promo", icon: Tag, desc: "Paket, bundle, dan promo toko." },
+    { key: "nyevent", label: "Event Tahun Baru", icon: CalendarDays, desc: "Diskon 50% 1 Januari 2027 (semua pembelian kecuali produk admin)." },
     { key: "diskon", label: "Diskon", icon: Tag, desc: "Voucher diskon per kategori." },
     { key: "tokens", label: "Token", icon: Ticket, desc: "Kelola token voucher produk." },
     { key: "claims", label: "Klaim", icon: Clock, desc: "Riwayat klaim token pengguna." },

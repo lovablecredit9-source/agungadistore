@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
 
@@ -39,6 +40,8 @@ Deno.serve(async (req) => {
     const { data: subs } = await (ubId ? subQuery.or(`visitor_id.eq.${visitorId},user_balance_id.eq.${ubId}`) : subQuery.eq("visitor_id", visitorId))
       .order("expires_at", { ascending: false })
       .limit(10);
+    const SUB_LIST_PRICE = SUB_PRICE; // harga normal
+    const subPrice = applyEventDiscount(SUB_PRICE, await getEventDiscountPct(admin)).final; // diskon event global
     const now = new Date();
     const active = (subs || []).find((s: any) => new Date(s.expires_at) > now) || null;
 
@@ -47,7 +50,8 @@ Deno.serve(async (req) => {
         active: !!active,
         max_numbers: active ? active.max_numbers : 10,
         expires_at: active?.expires_at || null,
-        price: SUB_PRICE,
+        price: subPrice,
+        list_price: SUB_LIST_PRICE,
         days: SUB_DAYS,
         sub_max: SUB_MAX,
         balance: ubId ? Number((await admin.from("user_balances").select("balance").eq("id", ubId).maybeSingle()).data?.balance ?? 0) : null,
@@ -86,31 +90,31 @@ Deno.serve(async (req) => {
       const { data: dupe } = await admin.from("confess_number_subscriptions").select("trx_id, expires_at, max_numbers").eq("trx_id", trxId).maybeSingle();
       if (dupe) return Response.json({ ok: true, duplicate: true, max_numbers: dupe.max_numbers, expires_at: dupe.expires_at, trx_id: dupe.trx_id }, { headers: corsHeaders });
     }
-    if (bal.balance < SUB_PRICE) return Response.json({ error: `Saldo kamu Rp${Number(bal.balance).toLocaleString("id-ID")}, sedangkan pembayaran membutuhkan Rp${SUB_PRICE.toLocaleString("id-ID")}.`, code: "insufficient" }, { status: 402, headers: corsHeaders });
+    if (bal.balance < subPrice) return Response.json({ error: `Saldo kamu Rp${Number(bal.balance).toLocaleString("id-ID")}, sedangkan pembayaran membutuhkan Rp${subPrice.toLocaleString("id-ID")}.`, code: "insufficient" }, { status: 402, headers: corsHeaders });
 
     const pinErr = await verifyAccountPin(admin, visitorId, pin);
     if (pinErr) return Response.json({ error: pinErr, needPin: true, code: "pin" }, { status: 403, headers: corsHeaders });
 
     // Potong saldo atomik (row lock + cek saldo di database)
-    const { data: balLeft, error: updErr } = await admin.rpc("consume_main_balance_only", { p_balance_id: bal.id, p_amount: SUB_PRICE });
+    const { data: balLeft, error: updErr } = await admin.rpc("consume_main_balance_only", { p_balance_id: bal.id, p_amount: subPrice });
     if (updErr) {
       const insufficient = /INSUFFICIENT/i.test(updErr.message);
-      return Response.json({ error: insufficient ? `Saldo tidak cukup. Pembayaran membutuhkan Rp${SUB_PRICE.toLocaleString("id-ID")}.` : "Gagal memotong saldo", code: insufficient ? "insufficient" : "error" }, { status: insufficient ? 402 : 500, headers: corsHeaders });
+      return Response.json({ error: insufficient ? `Saldo tidak cukup. Pembayaran membutuhkan Rp${subPrice.toLocaleString("id-ID")}.` : "Gagal memotong saldo", code: insufficient ? "insufficient" : "error" }, { status: insufficient ? 402 : 500, headers: corsHeaders });
     }
 
     // extend from current active expiry if any
     const base = active ? new Date(active.expires_at) : now;
     const expires = new Date(base.getTime() + SUB_DAYS * 24 * 3600 * 1000);
     const { error: insErr } = await admin.from("confess_number_subscriptions").insert({
-      visitor_id: visitorId, user_balance_id: bal.id, max_numbers: SUB_MAX, price: SUB_PRICE, trx_id: trxId, expires_at: expires.toISOString(),
+      visitor_id: visitorId, user_balance_id: bal.id, max_numbers: SUB_MAX, price: subPrice, trx_id: trxId, expires_at: expires.toISOString(),
     });
     if (insErr) {
-      await admin.rpc("refund_main_balance_only", { p_balance_id: bal.id, p_amount: SUB_PRICE });
+      await admin.rpc("refund_main_balance_only", { p_balance_id: bal.id, p_amount: subPrice });
       return Response.json({ error: "Gagal menyimpan langganan, saldo dikembalikan" }, { status: 500, headers: corsHeaders });
     }
 
     await admin.from("balance_transactions").insert({
-      visitor_id: visitorId, type: "purchase", amount: SUB_PRICE,
+      visitor_id: visitorId, type: "purchase", amount: subPrice,
       description: "Langganan Confess 15 nomor (30 hari)", trx_id: trxId,
     });
 

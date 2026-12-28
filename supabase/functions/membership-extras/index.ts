@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -205,7 +206,7 @@ Deno.serve(async (req) => {
       }
       if (!plan) throw new Error("Paket tidak ditemukan");
 
-      await deductBalance(supabase, visitorId, plan.price_idr);
+      await deductBalance(supabase, visitorId, applyEventDiscount(plan.price_idr, await getEventDiscountPct(supabase)).final); // diskon event global
       const expires = new Date();
       expires.setDate(expires.getDate() + plan.duration_days);
 

@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyAccountPin, accountHasPin, accountPinVisitorId } from "../_shared/pin.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import {
   readForceJoinConfig, isConfigComplete, checkMember, checkMemberFollowMigration, evaluateAccess, isCacheFresh, isOwnerUser,
   welcomeText, welcomeKeyboard, grantedText, GRANTED_KB, incompleteText, incompleteKeyboard,
@@ -3111,11 +3112,13 @@ async function listBuy(admin: any, token: string, chatId: string, t: string, edi
     await sendOrEdit(token, chatId, editMsgId, { text: `${cfg.icon} <b>${cfg.label}</b>\n\nBelum ada paket tersedia.`, parse_mode: "HTML", reply_markup: backKb([[{ text: "🛍️ Belanja", callback_data: "belanja" }]]) });
     return;
   }
+  const evPct = await getEventDiscountPct(admin); // diskon event global (paket, bukan produk toko)
   let text = `${cfg.icon} <b>${cfg.label}</b>\n\n`;
+  if (evPct > 0) text += `🎆 <b>Diskon ${evPct}% Tahun Baru aktif</b>\n\n`;
   const kbRows: any[] = [];
   for (const it of list) {
     const nm = it[cfg.name] || "Paket";
-    const price = Number(it[cfg.price] || 0);
+    const price = applyEventDiscount(Number(it[cfg.price] || 0), evPct).final;
     let detail = "";
     if (t === "m") detail = ` • ${it.duration_days || "?"} hari${it.daily_reward_coins ? ` • 🪙${it.daily_reward_coins}/hari` : ""}`;
     else if (t === "c") detail = it.is_unlimited ? ` • ♾️ Unlimited ${it.unlimited_days || 0}h` : ` • ${it.credits} kredit`;
@@ -3141,7 +3144,7 @@ async function buyConfirm(admin: any, token: string, chatId: string, t: string, 
     await sendOrEdit(token, chatId, editMsgId, { text: "⚠️ Paket tidak tersedia lagi.", reply_markup: backKb([[{ text: "🛍️ Belanja", callback_data: "belanja" }]]) });
     return;
   }
-  const price = Number(it[cfg.price] || 0);
+  const price = applyEventDiscount(Number(it[cfg.price] || 0), await getEventDiscountPct(admin)).final; // harga dihitung ulang saat bayar
   const nm = it[cfg.name] || "Paket";
   const pinRow = (await accountHasPin(admin, visitorId)) ? { pin_hash: "set" } : null;
   if (!pinRow?.pin_hash) {
@@ -3218,7 +3221,7 @@ async function handleBuyStep(admin: any, token: string, chatId: string, data: an
   const cfg = BUY_CFG[t];
   const { data: it } = await admin.from(cfg.table).select("*").eq("id", id).eq("is_active", true).maybeSingle();
   if (!cfg || !it) { await clearState(admin, chatId); await tgApi(token, "sendMessage", { chat_id: chatId, text: "⚠️ Paket sudah tidak tersedia. Transaksi dibatalkan.", reply_markup: backKb([[{ text: "🛍️ Belanja", callback_data: "belanja" }]]) }); return; }
-  const price = Number(it[cfg.price] || 0);
+  const price = applyEventDiscount(Number(it[cfg.price] || 0), await getEventDiscountPct(admin)).final; // harga dihitung ulang saat bayar
   const nm = it[cfg.name] || "Paket";
 
   const { data: u } = await admin.from("user_balances").select("username, balance, bonus_balance").eq("visitor_id", visitorId).maybeSingle();

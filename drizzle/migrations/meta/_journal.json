@@ -183,6 +183,20 @@
       "when": 1798474252832,
       "tag": "0025_telegram_force_join",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798478519829,
+      "tag": "0026_new_year_discount_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798479515587,
+      "tag": "0027_new_year_discount_confess",
+      "breakpoints": true
     }
   ]
 }

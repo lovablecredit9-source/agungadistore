@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Send, Link2, Power, Bell, BellOff, RefreshCw, Trash2, Copy, Check, MessageSquare, Wallet, Coins, Gem, ShieldCheck, Zap, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { getVisitorId } from "@/lib/visitor-id";
+import TelegramBotShowcase from "@/components/TelegramBotShowcase";
 
 interface Props {
   visitorId?: string | null;
@@ -245,11 +246,14 @@ export default function TelegramConnectTab({ visitorId, onNeedLogin }: Props) {
 
   if (!vid) {
     return (
-      <div className="p-6 rounded-2xl bg-card/70 backdrop-blur border border-border/40 text-center">
-        <Send className="w-10 h-10 mx-auto mb-3 text-primary" />
-        <h3 className="text-lg font-bold mb-1">Konek Telegram</h3>
-        <p className="text-sm text-muted-foreground mb-4">Login akun saldo dulu untuk menghubungkan Telegram-mu.</p>
-        <button onClick={onNeedLogin} className="px-5 py-2 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 text-white font-semibold">Ke Login Saldo</button>
+      <div className="space-y-4 pb-8">
+        <TelegramBotShowcase />
+        <div className="p-6 rounded-2xl bg-card/70 backdrop-blur border border-border/40 text-center">
+          <Send className="w-10 h-10 mx-auto mb-3 text-primary" />
+          <h3 className="text-lg font-bold mb-1">Konek Telegram</h3>
+          <p className="text-sm text-muted-foreground mb-4">Login akun saldo dulu untuk menghubungkan Telegram-mu.</p>
+          <button onClick={onNeedLogin} className="px-5 py-2 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 text-white font-semibold">Ke Login Saldo</button>
+        </div>
       </div>
     );
   }
@@ -264,6 +268,8 @@ export default function TelegramConnectTab({ visitorId, onNeedLogin }: Props) {
         <div className="absolute top-40 -right-20 w-72 h-72 rounded-full bg-indigo-500/20 blur-3xl animate-pulse [animation-delay:800ms]" />
         <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-cyan-400/10 blur-3xl" />
       </div>
+
+      <TelegramBotShowcase />
 
       {/* HERO — Cyber Neon */}
       <div className="relative rounded-[28px] overflow-hidden shadow-2xl shadow-indigo-500/40">

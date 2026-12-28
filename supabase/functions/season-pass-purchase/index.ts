@@ -1,5 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { verifyAccountPin } from "../_shared/pin.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -132,6 +133,11 @@ Deno.serve(async (req) => {
 
     if (action === "buy_premium") {
       if (pass.is_premium) throw new Error("Premium sudah aktif");
+      // Diskon event global (mis. Tahun Baru) dihitung di server.
+      const evtPct = await getEventDiscountPct(supa);
+      const priceBalance = applyEventDiscount(PRICE_BALANCE, evtPct).final;
+      const priceGems = applyEventDiscount(PRICE_GEMS, evtPct).final;
+      const priceCoins = applyEventDiscount(PRICE_COINS, evtPct).final;
 
       if (source === "balance") {
         if (!pin) throw new Error("PIN saldo wajib");
@@ -139,25 +145,25 @@ Deno.serve(async (req) => {
         if (pinErr) throw new Error(pinErr);
         const { data: acc } = await supa.from("user_balances").select("*").eq("visitor_id", visitorId).maybeSingle();
         if (!acc) throw new Error("Akun saldo tidak ditemukan");
-        if ((acc.balance || 0) < PRICE_BALANCE) throw new Error("Saldo tidak cukup");
-        await supa.from("user_balances").update({ balance: acc.balance - PRICE_BALANCE }).eq("id", acc.id);
+        if ((acc.balance || 0) < priceBalance) throw new Error("Saldo tidak cukup");
+        await supa.from("user_balances").update({ balance: acc.balance - priceBalance }).eq("id", acc.id);
         await supa.from("balance_transactions").insert({
-          visitor_id: visitorId, amount: -PRICE_BALANCE, type: "purchase",
+          visitor_id: visitorId, amount: -priceBalance, type: "purchase",
           description: "Season Pass Premium Q2 2026",
         });
       } else if (source === "gems") {
         const { data: totalGems } = await supa.rpc("get_account_gems", { p_visitor_id: visitorId });
-        if ((totalGems || 0) < PRICE_GEMS) throw new Error(`Gems tidak cukup. Butuh ${PRICE_GEMS} 💎, kamu punya ${totalGems || 0} 💎`);
-        const { error: dErr } = await supa.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -PRICE_GEMS });
+        if ((totalGems || 0) < priceGems) throw new Error(`Gems tidak cukup. Butuh ${priceGems} 💎, kamu punya ${totalGems || 0} 💎`);
+        const { error: dErr } = await supa.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -priceGems });
         if (dErr) throw new Error(dErr.message || "Gagal potong gem");
         await supa.from("gem_transactions").insert({
-          visitor_id: visitorId, amount: -PRICE_GEMS, type: "spend",
+          visitor_id: visitorId, amount: -priceGems, type: "spend",
           description: "Season Pass Premium",
         });
       } else if (source === "coins") {
         const { data: streak } = await supa.from("daily_streaks").select("*").eq("visitor_id", visitorId).maybeSingle();
-        if (!streak || (streak.streak_coins || 0) < PRICE_COINS) throw new Error("Streak Koin tidak cukup");
-        await supa.from("daily_streaks").update({ streak_coins: streak.streak_coins - PRICE_COINS }).eq("id", streak.id);
+        if (!streak || (streak.streak_coins || 0) < priceCoins) throw new Error("Streak Koin tidak cukup");
+        await supa.from("daily_streaks").update({ streak_coins: streak.streak_coins - priceCoins }).eq("id", streak.id);
       } else {
         throw new Error("Source harus balance|gems|coins");
       }

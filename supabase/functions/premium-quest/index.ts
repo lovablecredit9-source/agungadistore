@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { isAdminRequest, forbidden } from "../_shared/admin.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
@@ -246,7 +247,7 @@ Deno.serve(async (req) => {
       const { balance, userBalanceId } = await getBalanceAccount(admin, visitorId);
       if (!balance) return json({ error: "Akun saldo tidak ditemukan" }, 404);
       const { data: gameBal } = await admin.from("game_balance").select("id, amount, total_spent").eq("visitor_id", visitorId).maybeSingle();
-      const price = Number(plan.price_balance || 0) + Number(plan.price_saldo_in || 0);
+      const price = applyEventDiscount(Number(plan.price_balance || 0) + Number(plan.price_saldo_in || 0), await getEventDiscountPct(admin)).final; // diskon event global
       const gameAmount = Number(gameBal?.amount || 0);
       const mainAmount = Number(balance.balance || 0);
       const payFromGame = Math.min(gameAmount, price);

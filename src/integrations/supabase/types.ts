@@ -4031,6 +4031,37 @@ export type Database = {
         }
         Relationships: []
       }
+      discount_events: {
+        Row: {
+          enabled: boolean
+          ends_at: string
+          id: string
+          percent: number
+          starts_at: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          enabled?: boolean
+          ends_at: string
+          id: string
+          percent: number
+          starts_at: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          enabled?: boolean
+          ends_at?: string
+          id?: string
+          percent?: number
+          starts_at?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       discount_limit_upgrades: {
         Row: {
           created_at: string
@@ -17420,6 +17451,17 @@ export type Database = {
         Args: { p_deposit_id: string; p_reason: string }
         Returns: Json
       }
+      admin_save_discount_event: {
+        Args: {
+          p_enabled: boolean
+          p_ends: string
+          p_id: string
+          p_percent: number
+          p_starts: string
+          p_title: string
+        }
+        Returns: Json
+      }
       admin_set_store_premium_benefits: {
         Args: { p_config: Json }
         Returns: Json
@@ -17759,6 +17801,8 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      event_discount_pct: { Args: Record<PropertyKey, never>; Returns: number }
+      event_discount_pct_at: { Args: { p_at: string }; Returns: number }
       galau_end_session: {
         Args: { p_session: string; p_visitor: string }
         Returns: undefined

@@ -1844,3 +1844,15 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
 .music-bars i:nth-child(2){animation-delay:.2s}.music-bars i:nth-child(3){animation-delay:.4s}
 @keyframes music-bar{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
 @media (prefers-reduced-motion:reduce){.music-bars i{animation:none}}
+
+/* === Event Tahun Baru: kembang api & cahaya === */
+@keyframes ny-burst {
+  0% { transform: scale(0.4); opacity: 0; box-shadow: 0 0 0 0 currentColor; }
+  20% { opacity: 1; }
+  70% { transform: scale(1.6); opacity: 0.9; box-shadow: 0 -14px 0 0 currentColor, 0 14px 0 0 currentColor, -14px 0 0 0 currentColor, 14px 0 0 0 currentColor, 10px 10px 0 0 currentColor, -10px -10px 0 0 currentColor, 10px -10px 0 0 currentColor, -10px 10px 0 0 currentColor; }
+  100% { transform: scale(2); opacity: 0; box-shadow: 0 -22px 0 -1px currentColor, 0 22px 0 -1px currentColor, -22px 0 0 -1px currentColor, 22px 0 0 -1px currentColor, 16px 16px 0 -1px currentColor, -16px -16px 0 -1px currentColor, 16px -16px 0 -1px currentColor, -16px 16px 0 -1px currentColor; }
+}
+@keyframes ny-glow { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.9; transform: scale(1.12); } }
+.ny-burst { animation: ny-burst 2.6s ease-out infinite; }
+.ny-glow { animation: ny-glow 5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ny-burst, .ny-glow { animation: none; } .ny-burst { opacity: 0.6; } }

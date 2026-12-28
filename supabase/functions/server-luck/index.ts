@@ -1,4 +1,5 @@
 // deno-lint-ignore-file no-explicit-any
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -68,7 +69,7 @@ Deno.serve(async (req) => {
 
     if (action === "status") {
       const booster = await getOrCreateBooster(visitorId);
-      return new Response(JSON.stringify({ booster, tiers: LUCK_TIERS }), {
+      return new Response(JSON.stringify({ booster, tiers: LUCK_TIERS, eventDiscountPct: await getEventDiscountPct(supabase) }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -102,7 +103,7 @@ Deno.serve(async (req) => {
       }
 
       // Bayar: ambil dari Saldo IN (game_balance) dulu jika auto, lalu Saldo Utama
-      const price = durDef.price;
+      const price = applyEventDiscount(durDef.price, await getEventDiscountPct(supabase)).final; // diskon event global
       const { data: gb } = await supabase.from("game_balance").select("id, amount, total_spent").eq("visitor_id", visitorId).maybeSingle();
       const { data: ub } = await supabase.from("user_balances").select("id, balance").eq("visitor_id", visitorId).maybeSingle();
       const gameAmt = gb?.amount || 0;

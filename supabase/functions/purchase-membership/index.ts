@@ -1,3 +1,4 @@
+import { getEventDiscountPct } from "../_shared/event-discount.ts";
 import { discountedMembershipPrice, pickBestDiscount, type MembershipDiscount } from "../_shared/membership-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
@@ -93,7 +94,9 @@ Deno.serve(async (req) => {
       const { data: gameRowsList } = await admin.from("game_balance").select("amount").in("visitor_id", acctVisitors);
       const gameBal = { amount: (gameRowsList || []).reduce((s, r: any) => s + (r.amount || 0), 0) };
       const { data: gemsResult } = await admin.rpc("get_account_gems", { p_visitor_id: visitorId });
-      const { data: discRows } = await admin.from("streak_membership_discounts").select("id, discount_percent, expires_at, used_at").in("visitor_id", acctVisitors).is("used_at", null);
+      // Diskon event global (mis. Tahun Baru): voucher hanya dipakai bila persennya LEBIH BESAR dari event, tidak ditumpuk.
+    const eventPct = await getEventDiscountPct(admin);
+    const { data: discRows } = await admin.from("streak_membership_discounts").select("id, discount_percent, expires_at, used_at").in("visitor_id", acctVisitors).is("used_at", null);
       const bestDisc = pickBestDiscount((discRows || []) as MembershipDiscount[], Date.now());
 
       // Cek klaim harian KOIN
@@ -399,13 +402,13 @@ Deno.serve(async (req) => {
     const { data: discRows } = await admin.from("streak_membership_discounts").select("id, discount_percent, expires_at, used_at").in("visitor_id", accountVisitors).is("used_at", null);
     let usedDiscount: MembershipDiscount | null = null;
     const candidate = pickBestDiscount((discRows || []) as MembershipDiscount[], Date.now());
-    if (candidate) {
+    if (candidate && candidate.discount_percent > eventPct) {
       const { data: reserved, error: resErr } = await admin.from("streak_membership_discounts")
         .update({ used_at: new Date().toISOString() }).eq("id", candidate.id).is("used_at", null).select("id").maybeSingle();
       if (!resErr && reserved) usedDiscount = candidate;
     }
     const releaseDiscount = async () => { if (usedDiscount) await admin.from("streak_membership_discounts").update({ used_at: null }).eq("id", usedDiscount.id); };
-    const { final: price, cut: discountCut } = discountedMembershipPrice(basePrice, usedDiscount?.discount_percent);
+    const { final: price, cut: discountCut } = discountedMembershipPrice(basePrice, usedDiscount ? usedDiscount.discount_percent : eventPct);
 
     // Saldo IN (game_balance) hanya untuk produk toko. Membership wajib Saldo Utama.
     if (mainAmount < price) {
@@ -421,7 +424,7 @@ Deno.serve(async (req) => {
     if (payFromMain > 0 && balanceRow) {
       const { error: balErr } = await admin.from("user_balances").update({ balance: mainAmount - payFromMain }).eq("id", balanceRow.id);
       if (balErr) { await releaseDiscount(); return Response.json({ error: "Gagal memotong saldo" }, { status: 500, headers: corsHeaders }); }
-      await admin.from("balance_transactions").insert({ visitor_id: visitorId, type: "purchase", amount: payFromMain, description: `Beli Membership ${plan.name} [${methodLabel}]${usedDiscount ? ` (diskon ${usedDiscount.discount_percent}% -Rp${discountCut})` : ""}` });
+      await admin.from("balance_transactions").insert({ visitor_id: visitorId, type: "purchase", amount: payFromMain, description: `Beli Membership ${plan.name} [${methodLabel}]${usedDiscount ? ` (diskon ${usedDiscount.discount_percent}% -Rp${discountCut})` : eventPct > 0 ? ` (diskon event ${eventPct}% -Rp${discountCut})` : ""}` });
     }
     amountPaid = price;
 
@@ -499,7 +502,7 @@ Deno.serve(async (req) => {
 
     return Response.json({
       success: true,
-      discount_percent: usedDiscount?.discount_percent ?? 0,
+      discount_percent: usedDiscount?.discount_percent ?? eventPct,
       discount_amount: discountCut,
       original_price: basePrice,
       plan_name: plan.name,

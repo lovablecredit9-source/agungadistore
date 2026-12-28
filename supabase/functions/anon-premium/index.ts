@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -7,6 +8,15 @@ const corsHeaders = {
 };
 
 type Plan = { code: string; name: string; days: number; price: number; gems: number | null };
+
+/** Harga paket setelah diskon event global (mis. Tahun Baru), dihitung di server. */
+// deno-lint-ignore no-explicit-any
+async function pricedPlan(admin: any, p: Plan | undefined): Promise<Plan | undefined> {
+  if (!p) return p;
+  const pct = await getEventDiscountPct(admin);
+  if (pct <= 0) return p;
+  return { ...p, price: applyEventDiscount(p.price, pct).final, gems: p.gems == null ? null : applyEventDiscount(p.gems, pct).final };
+}
 
 const PLANS: Plan[] = [
   { code: "day", name: "1 Hari", days: 1, price: 5000, gems: 50 },
@@ -189,7 +199,7 @@ Deno.serve(async (req) => {
       const targetVisitor = String(body.targetVisitorId || "").trim();
       const planCodeG = String(body.plan || "");
       const methodG = String(body.method || "saldo");
-      const planG = PLANS.find((p) => p.code === planCodeG);
+      const planG = await pricedPlan(admin, PLANS.find((p) => p.code === planCodeG));
       if (!targetVisitor) return Response.json({ error: "Penerima tidak dipilih" }, { status: 400, headers: corsHeaders });
       if (!planG) return Response.json({ error: "Paket tidak valid" }, { status: 400, headers: corsHeaders });
       if (targetVisitor === visitorId) return Response.json({ error: "Tidak bisa gift ke diri sendiri" }, { status: 400, headers: corsHeaders });
@@ -241,7 +251,7 @@ Deno.serve(async (req) => {
 
     const planCode = String(body.plan || "");
     const method = String(body.method || "saldo");
-    const plan = PLANS.find((p) => p.code === planCode);
+    const plan = await pricedPlan(admin, PLANS.find((p) => p.code === planCode));
     if (!plan) return Response.json({ error: "Paket tidak valid" }, { status: 400, headers: corsHeaders });
 
     if (method !== "saldo" && method !== "gem") {

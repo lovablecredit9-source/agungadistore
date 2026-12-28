@@ -28,6 +28,8 @@ import AdminApiKeyTab from "@/components/AdminApiKeyTab";
 import AdminAiProviderTab from "@/components/AdminAiProviderTab";
 import AdminPostsTab from "@/components/AdminPostsTab";
 import AdminPromoTab from "@/components/AdminPromoTab";
+import AdminEventTab from "@/components/admin/AdminEventTab";
+import AdminClock from "@/components/admin/AdminClock";
 import AdminConfessTab from "@/components/AdminConfessTab";
 import AdminProductFlashSaleTab from "@/components/AdminProductFlashSaleTab";
 import AdminSocialLinksTab from "@/components/AdminSocialLinksTab";
@@ -175,7 +177,7 @@ interface UserBalance {
   created_at: string;
 }
 
-type AdminTab = "products" | "tokens" | "claims" | "tickets" | "chats" | "saldo" | "notif" | "deposit" | "settings" | "diskon" | "pin" | "musik" | "vmusik" | "sponsor" | "apikey" | "aikey" | "postingan" | "promo" | "sosmed" | "wheel" | "shopstreak" | "eventstreak" | "flashsale" | "prodflash" | "membership" | "banned" | "storeprem" | "strvoucher" | "userreset" | "confess" | "wanotif" | "totaluser" | "bot" | "telegram" | "pqvoucher" | "lagaquest" | "firepass" | "seller" | "sewabot" | "apkpremium";
+type AdminTab = "products" | "tokens" | "claims" | "tickets" | "chats" | "saldo" | "notif" | "deposit" | "settings" | "diskon" | "pin" | "musik" | "vmusik" | "sponsor" | "apikey" | "aikey" | "postingan" | "promo" | "sosmed" | "wheel" | "shopstreak" | "eventstreak" | "flashsale" | "prodflash" | "membership" | "banned" | "storeprem" | "strvoucher" | "userreset" | "confess" | "wanotif" | "totaluser" | "bot" | "telegram" | "pqvoucher" | "lagaquest" | "firepass" | "seller" | "sewabot" | "apkpremium" | "nyevent";
 type ClaimDateFilter = "all" | "today" | "yesterday" | "lastmonth" | "custom";
 type DepositStatusFilter = "all" | "pending" | "approved" | "rejected" | "cancelled";
 type DepositMethodFilter = "all" | "qris" | "ewallet";
@@ -1313,7 +1315,7 @@ const AdminDashboard = () => {
       tab={tab}
       onTab={(k) => setTab(k as AdminTab)}
       onLogout={handleLogout}
-      headerExtra={<div className="hidden sm:block"><AdminAppearanceMenu /></div>}
+      headerExtra={<><AdminClock /><div className="hidden sm:block"><AdminAppearanceMenu /></div></>}
       badges={{
         tickets: allTickets.filter(t => t.status === "open").length,
         chats: allChats.filter(c => c.status === "open").length,
@@ -2223,6 +2225,7 @@ const AdminDashboard = () => {
         {tab === "aikey" && <AdminAiProviderTab />}
         {tab === "postingan" && <AdminPostsTab />}
         {tab === "promo" && <AdminPromoTab />}
+        {tab === "nyevent" && <AdminEventTab />}
         {tab === "sosmed" && <AdminSocialLinksTab />}
         {tab === "wheel" && <AdminLuckyWheelTab />}
         {tab === "shopstreak" && <AdminStreakShopTab />}

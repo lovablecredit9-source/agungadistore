@@ -120,6 +120,9 @@ import LagaQuestCard from "@/components/LagaQuestCard";
 import PqVoucherRedeemCard from "@/components/PqVoucherRedeemCard";
 import UserWaNotifSettings from "@/components/UserWaNotifSettings";
 import TelegramConnectTab from "@/components/TelegramConnectTab";
+import HelpSectionList from "@/components/help/HelpSectionList";
+import NewYearCountdown from "@/components/home/NewYearCountdown";
+import EventDiscountStrip from "@/components/EventDiscountStrip";
 import BotRentalTab from "@/components/botrental/BotRentalTab";
 import ApkPremiumTab from "@/components/apkpremium/ApkPremiumTab";
 import YtMiniPlayer from "@/components/apkpremium/YtMiniPlayer";
@@ -2781,6 +2784,7 @@ const Index = () => {
       </header>
 
       {/* Content */}
+      <EventDiscountStrip />
       <main className="flex-1 max-w-lg sm:max-w-2xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-4 lg:py-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-10">
         {tab === "musik" && (
           <>
@@ -2819,6 +2823,7 @@ const Index = () => {
         {tab === "beranda" && (
           <div className="space-y-5 animate-fade-in">
             <HomeHeroBanner onExplore={() => openTab("produk" as Tab)} />
+            <NewYearCountdown onShop={() => openTab("produk" as Tab)} />
             <PremiumHome user={userBalance} onOpen={(t) => t.path ? navigate(t.path) : openTab(t.tab as Tab)} onShowAll={() => setShowAllFeatures(true)} />
             {/* Satu promo dari sistem: postingan admin terbaru (tidak ada promo jika belum ada postingan). */}
             {adminPosts.length > 0 && (
@@ -5157,7 +5162,7 @@ const Index = () => {
                 {/* Stats grid colorful */}
                 <div className="relative grid grid-cols-3 gap-2 mt-4">
                   {[
-                    { label: 'Versi', value: '10', icon: '🏷️', grad: 'from-pink-500 to-rose-500' },
+                    { label: 'Versi', value: '11', icon: '🏷️', grad: 'from-pink-500 to-rose-500' },
                     { label: 'Update', value: '120+', icon: '⚡', grad: 'from-cyan-500 to-blue-500' },
                     { label: 'Bulan', value: '1', icon: '📅', grad: 'from-amber-400 to-orange-500' },
                   ].map((s, i) => (
@@ -5193,7 +5198,30 @@ const Index = () => {
               
               {[
                 {
-                  date: "29 September 2026", version: "v3.4", isNew: true, isLaunch: true,
+                  date: "29 Desember 2026", version: "v3.5", isNew: true, isLaunch: true,
+                  items: [
+                    "🎆 Diskon Tahun Baru 50% - aktif otomatis tepat 1 Januari 2027 pukul 00:00 WIB selama 1 hari untuk semua pembelian kecuali produk admin",
+                    "💎 Diskon berlaku di Lucky Royale (semua spin, Mystery Box, Token Shop, Jam Hoki, Nyawa Premium), membership, Premium Toko, Fire Pass, Season Pass, Streak Pass, Premium Quest, Power Pack & Premium Anon Chat",
+                    "🛒 Juga berlaku untuk Gem, Kredit Game, Koin Streak, Auto-Klaim Streak, Streak Freeze, Paket Bundel, Storage Musik, slot akun/WA, Sewa Bot, Server Luck & Confess - termasuk lewat Bot Telegram/WhatsApp",
+                    "🚫 Tidak ikut diskon: produk toko/admin & seller, game untung-untungan lain (Scratch, Lucky Draw, Slot, roda Streak) dan toko koin/gem",
+                    "🧮 Harga akhir dihitung server saat bayar; diskon tidak ditumpuk dengan voucher (yang terbesar dipakai, voucher tidak hangus)",
+                    "⏳ Beranda baru: hitung mundur Tahun Baru dengan kembang api, berubah jadi banner DISKON AKTIF saat 00:00 WIB",
+                    "🎀 Pita diskon di semua halaman saat event berlangsung lengkap dengan sisa waktu",
+                    "🛠️ Admin: tab Event Tahun Baru untuk mengubah persen, jadwal & menyalakan/mematikan event, plus jam live WIB di header panel",
+                    "✈️ Halaman Bot Telegram baru: kartu bot @AGUNGADISTORE_bot, fitur, perintah, langkah Force Join & tautan Channel/Grup resmi",
+                    "🔐 Force Join Telegram - wajib gabung Channel & Grup resmi, verifikasi langsung ke Telegram, owner bypass & pengaturan di Panel Owner",
+                    "🧩 Sewa Bot Telegram - paket 1 jam sampai 1 tahun, slot bot, voucher, pengingat masa sewa & AI Adapter ke spesifikasi bot",
+                    "📱 APK Premium - katalog diperbarui dari dokumentasi provider (440 endpoint), pesan gagal/maintenance yang jelas, log pemakaian per fitur",
+                    "▶️ YouTube Downloader Pro - tab Search/MP3/MP4, URL terisi otomatis dari hasil, riwayat & Media Saya per akun, pemutar bawaan",
+                    "🎧 Mini-player MP3 tetap jalan saat pindah tab; ada kontrol jeda/lanjut dan tombol mati",
+                    "📶 Cek kartu XL/Axis/Tri dalam bentuk kartu: kuota, masa aktif, VoLTE, paket, tanggal diaktifkan & salin format WhatsApp",
+                    "🎤 Lirik premium - warna emas berjalan mengikuti lagu, ketuk baris untuk loncat, tanpa label waktu perkiraan",
+                    "🛠️ Perbaikan pendaftaran akun saldo yang sempat loading terus",
+                    "❓ Pusat Bantuan v3.5 - panduan lengkap & kotak cari: diskon Tahun Baru, APK Premium, Downloader, Cek Kartu, Telegram, Force Join, Sewa Bot & Lirik",
+                  ]
+                },
+                {
+                  date: "29 September 2026", version: "v3.4", isLaunch: true,
                   items: [
                     "🤖 Store AI makin pintar - ingat konteks obrolan, cari & bandingkan produk dari data asli toko",
                     "📸 Store AI bisa cari produk dari foto yang kamu kirim",
@@ -5606,7 +5634,7 @@ const Index = () => {
                 </div>
                 <div className="min-w-0 flex-1">
                   <h2 className="text-[17px] font-bold tracking-tight text-foreground leading-tight">Pusat Bantuan</h2>
-                  <p className="text-[11.5px] text-muted-foreground font-medium mt-1">v3.3 — panduan lengkap belanja, saldo, tiket, bot WA, Anon Chat premium, voucher diskon & Mystery Shop.</p>
+                  <p className="text-[11.5px] text-muted-foreground font-medium mt-1">v3.5 — panduan lengkap belanja, saldo, tiket, bot WA & Telegram, APK Premium, Downloader, Lirik, diskon Tahun Baru & Mystery Shop.</p>
                 </div>
               </div>
             </div>
@@ -5626,30 +5654,7 @@ const Index = () => {
               </Button>
             </div>
 
-            {[
-              { title: "🛒 Cara Order Produk", items: ["Buka tab Produk dan pilih produk.", "Klik Beli via WhatsApp atau Beli dengan Saldo.", "Jika beli dengan saldo, masukkan PIN 6 digit.", "Voucher/token hasil pembelian bisa diklaim di tab Voucher."] },
-              { title: "💰 Saldo & Deposit", items: ["Daftar atau login di tab Saldo.", "Buat deposit, kirim bukti/ID transaksi lewat WhatsApp.", "Saldo masuk setelah dikonfirmasi admin.", "Semua transaksi saldo wajib memakai PIN."] },
-              { title: "🎫 Tiket Bantuan", items: ["Buka tab Tiket lalu klik Buat Tiket.", "Pilih kategori masalah yang sesuai.", "Tulis detail masalah dan lampirkan screenshot jika ada.", "Balasan admin tampil langsung di ruang chat tiket."] },
-              { title: "💌 Confess Anonim", items: ["Buka tab Confess untuk kirim pesan anonim ke nomor tujuan.", "Isi nama samaran, nomor tujuan, dan pesan lalu bayar dari saldo (butuh PIN).", "Setelah terkirim, kamu dapat window 24 jam untuk chat lanjutan GRATIS.", "Balasan penerima masuk ke thread Confess-mu. Ada juga Confess Wall & Roulette anonim."] },
-              { title: "📢 Postingan Admin", items: ["Buka tab Postingan Admin untuk melihat pengumuman resmi.", "Postingan aktif dari admin juga tampil di Beranda.", "Ikuti link dan sosial media yang tercantum pada postingan.", "Postingan nonaktif tidak ditampilkan ke pengguna."] },
-              { title: "🔄 Update Aplikasi", items: ["Buka tab Update untuk melihat riwayat pembaruan (changelog).", "Entri terbaru selalu tampil paling atas dengan badge NEW.", "Refresh aplikasi jika muncul banner versi baru.", "Cek berkala agar tidak ketinggalan fitur terbaru."] },
-              { title: "🤖 Bot WhatsApp", items: ["Gunakan !bantuan untuk daftar perintah bot.", "Gunakan !postingan untuk melihat postingan admin terbaru.", "Gunakan !lihatsemuatiket untuk cek tiket support.", "Simpan ID transaksi/tiket saat meminta bantuan."] },
-              { title: "🛡️ Keamanan Akun", items: ["Jangan bagikan PIN saldo ke siapa pun.", "Gunakan nomor WhatsApp aktif untuk reset PIN.", "Akun yang melanggar aturan chat bisa masuk status banned.", "Hubungi admin jika perangkat/Visitor ID berubah."] },
-              { title: "🕵️ Anon Chat & Premium", items: ["Identitas partner disembunyikan (nama & foto asli) sampai kalian berteman.", "Partner premium punya bingkai foto emas, nama emas, dan centang emas.", "Premium dibeli hanya dengan Saldo atau Gem — ada konfirmasi sebelum bayar.", "Bisa hadiahkan premium ke user lain (Gift) dan unduh invoice PDF/TXT.", "Punya kode voucher? Tukar di menu Gift & Voucher untuk aktivasi instan."] },
-              { title: "🎯 Voucher Diskon Lucky Royale", items: ["Buka Lucky Royale lalu pilih tab DISKON.", "Pilih paket diskon (10%–50%) dengan durasi 2–24 jam.", "Bayar pakai Gem, atau pakai Saldo dengan verifikasi PIN 6 digit.", "Selama aktif, diskon berlaku untuk semua pembelian Lucky Royale.", "Sisa waktu voucher tampil di kartu 'Voucher Saya'."] },
-              { title: "🛍️ Mystery Shop & Diskon Kilat", items: ["Mystery Shop ada di Streak Shop dan berganti setiap minggu.", "Tiap minggu muncul 6 penawaran acak dengan diskon 0%–90%.", "Bayar pakai Gem atau Koin Streak; reroll penawaran seharga 300 gem.", "Hadiah termasuk gem, koin, tiket spin, tiket Lucky Draw, Jam Hoki, dan Kartu Fire Pass Premium.", "Diskon kilat harian bisa direset kapan saja seharga 500 gem tanpa nunggu jam 00:00 WIB."] },
-              { title: "🔔 Notifikasi", items: ["Buka ikon lonceng untuk melihat semua notifikasi.", "Tandai satu notifikasi telah dibaca dengan tombol ✓.", "Hapus satu notifikasi lewat ikon tempat sampah.", "Gunakan Hapus semua untuk membersihkan seluruh notifikasi."] },
-              { title: "🔥 Fire Pass", items: ["Season berganti otomatis tiap bulan (WIB) dengan reward & misi baru.", "Jalur Free memberi hadiah milestone; jalur Premium memberi hadiah tiap tier.", "Premium bisa diaktifkan dengan gem, saldo, atau Kartu Fire Pass dari Mystery Shop.", "Cek tab Profil untuk melihat level pemain lain (kuning = premium, putih = free)."] },
-
-
-            ].map((section) => (
-              <div key={section.title} className="rounded-xl border border-border bg-card p-3 space-y-1.5">
-                <p className="font-bold text-foreground text-xs uppercase tracking-wider">{section.title}</p>
-                <ul className="list-disc list-inside space-y-0.5 text-[13px] text-muted-foreground">
-                  {section.items.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              </div>
-            ))}
+            <HelpSectionList />
           </div>
         )}
 

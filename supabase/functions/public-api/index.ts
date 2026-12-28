@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyAccountPin, accountPinVisitorId } from "../_shared/pin.ts";
 import { handleWaAdmin } from "./wa-admin.ts";
@@ -2404,7 +2405,7 @@ Deno.serve(async (req) => {
         const body = await req.json();
         const { thread_id, requester_visitor_id, pin } = body;
         if (!thread_id || !requester_visitor_id) return new Response(JSON.stringify({ error: "thread_id, requester_visitor_id required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-        const REVEAL_PRICE = 5000;
+        const REVEAL_PRICE = applyEventDiscount(5000, await getEventDiscountPct(supabase)).final; // diskon event global
 
         const { data: thread } = await supabase.from("confess_threads").select("id, visitor_id, user_balance_id, target_phone, sender_name").eq("id", thread_id).maybeSingle();
         if (!thread) return new Response(JSON.stringify({ error: "Thread tidak ditemukan" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });

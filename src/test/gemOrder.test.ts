@@ -17,7 +17,7 @@ describe("gem purchase order", () => {
   });
   it("computes totals from server package data", () => {
     const o = computeGemOrder({ price: 2200000, gems: 1000, bonus_gems: 100, bonus_streak_coins: 50, bonus_game_credits: 2 }, 3);
-    expect(o).toEqual({ ok: true, unitPrice: 2200000, totalPrice: 6600000, totalGems: 3300, totalStreakCoins: 150, totalGameCredits: 6 });
+    expect(o).toEqual({ ok: true, unitPrice: 2200000, listUnitPrice: 2200000, eventDiscountTotal: 0, totalPrice: 6600000, totalGems: 3300, totalStreakCoins: 150, totalGameCredits: 6 });
   });
   it("rejects invalid package prices", () => {
     expect(computeGemOrder({ price: 0, gems: 10 }, 1).ok).toBe(false);

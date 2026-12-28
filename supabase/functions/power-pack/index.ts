@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -130,16 +131,17 @@ Deno.serve(async (req) => {
       const { data: pack } = await supabase.from("streak_power_packs").select("*").eq("id", packId).eq("is_active", true).maybeSingle();
       if (!pack) return new Response(JSON.stringify({ error: "Paket tidak ditemukan" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+      const packPrice = applyEventDiscount(Number(pack.price_idr), await getEventDiscountPct(supabase)).final; // diskon event global
       // Check & deduct balance
       const { data: gp } = await supabase.from("game_profiles").select("user_balance_id").eq("visitor_id", visitorId).maybeSingle();
       if (!gp?.user_balance_id) {
         return new Response(JSON.stringify({ error: "Login akun saldo dulu untuk pembelian" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       const { data: bal } = await supabase.from("user_balances").select("id, balance").eq("id", gp.user_balance_id).maybeSingle();
-      if (!bal || bal.balance < pack.price_idr) {
-        return new Response(JSON.stringify({ error: `Saldo tidak cukup. Butuh Rp${pack.price_idr.toLocaleString("id-ID")}` }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (!bal || bal.balance < packPrice) {
+        return new Response(JSON.stringify({ error: `Saldo tidak cukup. Butuh Rp${packPrice.toLocaleString("id-ID")}` }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
-      await supabase.from("user_balances").update({ balance: bal.balance - pack.price_idr }).eq("id", bal.id);
+      await supabase.from("user_balances").update({ balance: bal.balance - packPrice }).eq("id", bal.id);
 
       // Cek apakah ada subscription aktif untuk pack yang sama → extend (perpanjang) durasinya
       const nowIso = new Date().toISOString();

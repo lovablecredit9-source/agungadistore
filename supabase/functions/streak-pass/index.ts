@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 
 const corsHeaders = {
@@ -125,17 +126,18 @@ Deno.serve(async (req) => {
       const progress = await getOrCreateProgress(admin, visitorId, season.id);
       if (progress.is_premium) return Response.json({ error: "Sudah Premium" }, { status: 400, headers: corsHeaders });
 
+      const premiumPrice = applyEventDiscount(Number(season.premium_price), await getEventDiscountPct(admin)).final; // diskon event global
       // Check balance
       const { data: balance } = await admin.from("user_balances").select("*").eq("visitor_id", visitorId).maybeSingle();
       if (!balance) return Response.json({ error: "Login dulu untuk membeli Premium" }, { status: 401, headers: corsHeaders });
-      if ((balance.balance || 0) < season.premium_price) {
-        return Response.json({ error: `Saldo tidak cukup. Butuh Rp${Number(season.premium_price).toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
+      if ((balance.balance || 0) < premiumPrice) {
+        return Response.json({ error: `Saldo tidak cukup. Butuh Rp${premiumPrice.toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
       }
 
-      await admin.from("user_balances").update({ balance: balance.balance - season.premium_price }).eq("id", balance.id);
+      await admin.from("user_balances").update({ balance: balance.balance - premiumPrice }).eq("id", balance.id);
       await admin.from("balance_transactions").insert({
         visitor_id: visitorId,
-        amount: -season.premium_price,
+        amount: -premiumPrice,
         type: "streak_pass_premium",
         description: `Streak Pass Premium - ${season.name}`,
       });

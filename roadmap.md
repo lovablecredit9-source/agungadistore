@@ -1,4 +1,9 @@
 # Seller Center roadmap
+## Update 3.5 + Event Tahun Baru 2027 (28 Des 2026)
+- [x] Diskon 50% otomatis 1 Jan 2027 00:00 WIB selama 1 hari, dihitung server (database + 23 fungsi), kecuali produk admin/seller.
+- [x] Beranda hitung mundur + banner aktif, pita diskon, tab admin Event Tahun Baru, jam WIB admin, Update v3.5, Pusat Bantuan v3.5 + cari, halaman Bot Telegram.
+- [ ] Menunggu jawaban owner: apakah game untung-untungan lain & toko koin/gem ikut diskon (saat ini tidak).
+- [ ] Label harga di beberapa layar (Fire Pass, Season Pass, Anon Premium, slot, Server Luck, Power Pack) masih harga normal saat event; potongan tetap terjadi di server.
 ## Lirik premium (28 Des 2026)
 - [x] Warna berjalan mengikuti audio di kartu, pemutar penuh, layar penuh, dan panel Lirik Hub; hapus label perkiraan tanpa mengubah status verifikasi.
 - [x] 323 tes lulus: pause/resume, seek, pergantian lagu; browser desktop/ponsel memakai audio uji lokal; TypeScript build OK. Panel Hub diperiksa lewat kode, belum lewat sesi saldo masuk.

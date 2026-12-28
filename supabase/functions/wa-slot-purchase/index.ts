@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
 import { z } from "https://esm.sh/zod@3.25.76";
@@ -95,7 +96,8 @@ Deno.serve(async (request) => {
       return Response.json({ error: `Slot ${slotIndex} sudah digunakan. Hapus dulu.` }, { status: 400, headers: corsHeaders });
     }
 
-    const amount = 5000;
+    // Harga dasar Rp5.000; diskon event global dihitung di server.
+    const amount = applyEventDiscount(5000, await getEventDiscountPct(admin)).final;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000); // 30 days
     const trxId = generateTrxId();

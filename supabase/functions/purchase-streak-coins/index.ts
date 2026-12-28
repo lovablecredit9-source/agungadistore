@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { z } from "https://esm.sh/zod@3.25.76";
 
 const corsHeaders = {
@@ -62,6 +63,9 @@ Deno.serve(async (req) => {
       return Response.json({ error: "Paket koin tidak ditemukan" }, { status: 404, headers: corsHeaders });
     }
 
+    // Diskon event global (mis. Tahun Baru) dihitung di server.
+    const finalPrice = applyEventDiscount(pkg.price, await getEventDiscountPct(admin)).final;
+
     // Verify PIN
     if (!pin) return Response.json({ error: "PIN diperlukan", needPin: true }, { status: 403, headers: corsHeaders });
     const pinErr = await verifyAccountPin(admin, visitorId, pin);
@@ -82,10 +86,10 @@ Deno.serve(async (req) => {
     let payFromMain = 0;
     let sourceLabel = "";
     // Saldo IN (game_balance) hanya untuk produk toko. Koin Streak wajib Saldo Utama.
-    if (mainAmount < pkg.price) {
+    if (mainAmount < finalPrice) {
       return Response.json({ error: "Saldo Utama tidak cukup. Saldo IN tidak bisa dipakai untuk Koin Streak." }, { status: 400, headers: corsHeaders });
     }
-    payFromMain = pkg.price;
+    payFromMain = finalPrice;
     sourceLabel = "Saldo Utama";
 
     // Deduct

@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
+import { applyEventDiscount, getActiveEvent, getEventDiscountPct } from "../_shared/event-discount.ts";
 import {
   SINGLE_COST_GEMS as ECON_SINGLE, NORMAL_BUNDLES, LEGACY_BUNDLE5_COST, NORMAL_DAILY_DISCOUNT, PREMIUM_PACKS as ECON_PREMIUM_PACKS,
   normalizePool, pickPrize as econPick, DAILY_MILESTONES, isSpinCreditKind, streakMultiplier, applyStreakBonus, MEGA_POOL, RARITY_RATES, LUCKY_HOUR_SHIFT, clampVoucherPct } from "../_shared/royale-economy.ts";
@@ -121,6 +122,16 @@ async function verifyBalancePin(admin: any, visitorId: string, pin: string | und
 // Cari voucher Lucky Royale (dari Roda Diskon) yang SEDANG aktif untuk akun ini.
 // Jika aktif, diskon berlaku untuk SEMUA spin sampai active_expires_at.
 async function getActiveLuckyVoucher(admin: any, visitorId: string, userBalanceId: string | null) {
+  const own = await getOwnLuckyVoucher(admin, visitorId, userBalanceId);
+  // Event diskon global (mis. Tahun Baru): berlaku untuk SEMUA spin selama event, tidak ditumpuk dengan voucher.
+  const evt = await getActiveEvent(admin);
+  if (!evt) return own;
+  const evtPct = clampVoucherPct(evt.percent);
+  if (own && clampVoucherPct(own.discount_amount) >= evtPct) return own;
+  return { code: `EVENT-${evt.id}`, discount_amount: evtPct, discount_percent: evtPct, active_expires_at: evt.ends_at, is_event: true };
+}
+
+async function getOwnLuckyVoucher(admin: any, visitorId: string, userBalanceId: string | null) {
   const nowIso = new Date().toISOString();
   let q = admin
     .from("discount_vouchers")
@@ -1098,7 +1109,11 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
         claimedToday: freeDailyState[item.code] === today,
       }));
 
+      // Harga yang ditampilkan = harga yang benar-benar dipotong server (termasuk diskon event global).
+      const stEventPct = await getEventDiscountPct(admin);
+      const stPrice = (n: number) => applyEventDiscount(n, stEventPct).final;
       return Response.json({
+        eventDiscountPct: stEventPct,
         history: allHistory,
         gems: gemsData || 0,
         powerUps: {
@@ -1127,21 +1142,21 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
           isActive: shopAccessActive,
           activeUntil: shopAccess.activeUntil,
           purchasedAt: shopAccess.purchasedAt,
-          price: SHOP_ACCESS_PRICE,
+          price: stPrice(SHOP_ACCESS_PRICE), listPrice: SHOP_ACCESS_PRICE,
           durationDays: SHOP_ACCESS_DAYS,
         },
         superShopAccess: {
           isActive: superShopAccessActive,
           activeUntil: superShopAccess.activeUntil,
           purchasedAt: superShopAccess.purchasedAt,
-          price: SUPER_SHOP_ACCESS_PRICE,
+          price: stPrice(SUPER_SHOP_ACCESS_PRICE), listPrice: SUPER_SHOP_ACCESS_PRICE,
           durationDays: SUPER_SHOP_ACCESS_DAYS,
         },
         ultraShopAccess: {
           isActive: ultraShopAccessActive,
           activeUntil: ultraShopAccess.activeUntil,
           purchasedAt: ultraShopAccess.purchasedAt,
-          price: ULTRA_SHOP_ACCESS_PRICE,
+          price: stPrice(ULTRA_SHOP_ACCESS_PRICE), listPrice: ULTRA_SHOP_ACCESS_PRICE,
           durationDays: ULTRA_SHOP_ACCESS_DAYS,
         },
         luckyHour: {
@@ -1157,7 +1172,7 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
         luckyHourPackages: LUCKY_HOUR_PACKAGES.map(p => ({
           ...p,
           // Harga efektif: jika belum pernah klaim diskon pertama dan paket punya firstPrice → tampilkan firstPrice
-          effectivePrice: (!lhFirstUsed && p.firstPrice != null) ? p.firstPrice : p.price,
+          effectivePrice: stPrice((!lhFirstUsed && p.firstPrice != null) ? p.firstPrice : p.price),
           isFirstDiscountAvailable: !lhFirstUsed && p.firstPrice != null,
         })),
         luckyHourFirstDiscountUsed: lhFirstUsed,
@@ -1165,7 +1180,7 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
           isActive: nyawaPremiumActive,
           activeUntil: nyawaPremiumState.activeUntil,
           purchasedAt: nyawaPremiumState.purchasedAt,
-          price: NYAWA_PREMIUM_PRICE,
+          price: stPrice(NYAWA_PREMIUM_PRICE), listPrice: NYAWA_PREMIUM_PRICE,
           durationHours: NYAWA_PREMIUM_HOURS,
         },
         premiumShopUnlock: await (async () => {
@@ -2098,7 +2113,10 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
       const openCount = [1, 5, 9].includes(Number((body as any).count)) ? Number((body as any).count) : 1;
       const boxIndexes: number[] = Array.isArray((body as any).boxes) ? (body as any).boxes : [];
       const COST_PER_BOX = tierKey === "premium" ? 120 : 40;
-      const totalCost = COST_PER_BOX * openCount - (openCount === 9 ? COST_PER_BOX : 0); // buka 9 = bayar 8
+      const totalCostList = COST_PER_BOX * openCount - (openCount === 9 ? COST_PER_BOX : 0); // buka 9 = bayar 8
+      // Diskon event global, tetapi tidak pernah lebih murah dari harga spin setara yang sudah didiskon 50% (batas aman ekonomi).
+      const mbFloor = openCount * (tierKey === "premium" ? 50 : 25);
+      const totalCost = Math.min(totalCostList, Math.max(mbFloor, applyEventDiscount(totalCostList, await getEventDiscountPct(admin)).final));
 
       const { data: haveGems } = await admin.rpc("get_account_gems", { p_visitor_id: visitorId });
       if ((Number(haveGems) || 0) < totalCost) {
@@ -2670,10 +2688,11 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
         requestedTier === "ultra" ? "ultra"
         : requestedTier === "super_premium" ? "super_premium"
         : "premium";
-      const price =
+      const eventPct = await getEventDiscountPct(admin);
+      const price = applyEventDiscount(
         accessTier === "ultra" ? ULTRA_SHOP_ACCESS_PRICE
         : accessTier === "super_premium" ? SUPER_SHOP_ACCESS_PRICE
-        : SHOP_ACCESS_PRICE;
+        : SHOP_ACCESS_PRICE, eventPct).final;
       const days =
         accessTier === "ultra" ? ULTRA_SHOP_ACCESS_DAYS
         : accessTier === "super_premium" ? SUPER_SHOP_ACCESS_DAYS
@@ -2768,7 +2787,7 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
       // Cek diskon pembelian pertama
       const firstUsed = await getFirstPurchaseUsed(admin, visitorId);
       const usingFirstDiscount = !firstUsed && pkg.firstPrice != null;
-      const price = usingFirstDiscount ? (pkg.firstPrice as number) : pkg.price;
+      const price = applyEventDiscount(usingFirstDiscount ? (pkg.firstPrice as number) : pkg.price, await getEventDiscountPct(admin)).final;
 
       // Resolve akun saldo
       const { data: ubId } = await admin.rpc("get_active_user_balance_id", { p_visitor_id: visitorId });
@@ -2831,12 +2850,13 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
       const pinCheck = await verifyBalancePin(admin, visitorId, pin);
       if (!pinCheck.ok) return Response.json({ error: pinCheck.error, needPin: true }, { status: 200, headers: corsHeaders });
 
+      const nyawaPrice = applyEventDiscount(NYAWA_PREMIUM_PRICE, await getEventDiscountPct(admin)).final;
       const { data: ubId } = await admin.rpc("get_active_user_balance_id", { p_visitor_id: visitorId });
       if (!ubId) return Response.json({ error: "Login akun saldo dulu untuk beli Nyawa Premium" }, { status: 400, headers: corsHeaders });
       const { data: balanceRow } = await admin.from("user_balances").select("id, balance, username").eq("id", ubId).maybeSingle();
       if (!balanceRow) return Response.json({ error: "Akun saldo tidak ditemukan" }, { status: 400, headers: corsHeaders });
-      if ((balanceRow.balance || 0) < NYAWA_PREMIUM_PRICE) {
-        return Response.json({ error: `Saldo tidak cukup. Butuh Rp ${NYAWA_PREMIUM_PRICE.toLocaleString("id-ID")} (saldo: Rp ${(balanceRow.balance || 0).toLocaleString("id-ID")})` }, { status: 400, headers: corsHeaders });
+      if ((balanceRow.balance || 0) < nyawaPrice) {
+        return Response.json({ error: `Saldo tidak cukup. Butuh Rp ${nyawaPrice.toLocaleString("id-ID")} (saldo: Rp ${(balanceRow.balance || 0).toLocaleString("id-ID")})` }, { status: 400, headers: corsHeaders });
       }
 
       // Akumulasi: kalau masih aktif, perpanjang dari sisa
@@ -2846,10 +2866,10 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
         : Date.now();
       const newUntilIso = new Date(baseMs + NYAWA_PREMIUM_HOURS * 3600 * 1000).toISOString();
 
-      await admin.from("user_balances").update({ balance: (balanceRow.balance || 0) - NYAWA_PREMIUM_PRICE }).eq("id", balanceRow.id);
+      await admin.from("user_balances").update({ balance: (balanceRow.balance || 0) - nyawaPrice }).eq("id", balanceRow.id);
       await admin.from("balance_transactions").insert({
         visitor_id: visitorId,
-        amount: -NYAWA_PREMIUM_PRICE,
+        amount: -nyawaPrice,
         type: "purchase",
         description: `Nyawa Premium Luck Royale (30 hari)`,
       });
@@ -2872,12 +2892,12 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
 
       return Response.json({
         success: true,
-        balance: (balanceRow.balance || 0) - NYAWA_PREMIUM_PRICE,
+        balance: (balanceRow.balance || 0) - nyawaPrice,
         nyawaPremium: {
           isActive: true,
           activeUntil: newUntilIso,
           purchasedAt: new Date().toISOString(),
-          price: NYAWA_PREMIUM_PRICE,
+          price: nyawaPrice,
           durationHours: NYAWA_PREMIUM_HOURS,
         },
         premiumShopUnlock: {
@@ -2928,6 +2948,9 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
       if (!pkg) return Response.json({ error: "Paket diskon tidak ditemukan" }, { status: 400, headers: corsHeaders });
 
       const { userBalanceId } = await getAccountKey(admin, visitorId);
+      const dEventPct = await getEventDiscountPct(admin);
+      const dPriceBalance = applyEventDiscount(Number(pkg.price_balance), dEventPct).final;
+      const dPriceGems = applyEventDiscount(Number(pkg.price_gems), dEventPct).final;
 
       if (payWith === "balance") {
         const pinCheck = await verifyBalancePin(admin, visitorId, pin);
@@ -2935,26 +2958,26 @@ async function handleRequest(req: Request, body: any): Promise<Response> {
         const { data: ubId } = await admin.rpc("get_active_user_balance_id", { p_visitor_id: visitorId });
         if (!ubId) return Response.json({ error: "Login akun saldo dulu" }, { status: 400, headers: corsHeaders });
         const { data: b } = await admin.from("user_balances").select("id, balance").eq("id", ubId).maybeSingle();
-        if (!b || (b.balance || 0) < pkg.price_balance) {
-          return Response.json({ error: `Saldo tidak cukup. Butuh Rp ${Number(pkg.price_balance).toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
+        if (!b || (b.balance || 0) < dPriceBalance) {
+          return Response.json({ error: `Saldo tidak cukup. Butuh Rp ${dPriceBalance.toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
         }
-        await admin.from("user_balances").update({ balance: (b.balance || 0) - Number(pkg.price_balance) }).eq("id", b.id);
+        await admin.from("user_balances").update({ balance: (b.balance || 0) - dPriceBalance }).eq("id", b.id);
         await admin.from("balance_transactions").insert({
           visitor_id: visitorId,
-          amount: -Number(pkg.price_balance),
+          amount: -dPriceBalance,
           type: "purchase",
           description: `Voucher Diskon Lucky Royale ${pkg.discount_percent}% (${pkg.duration_hours} jam)`,
         });
       } else {
         const { data: gemsNow } = await admin.rpc("get_account_gems", { p_visitor_id: visitorId });
-        if ((Number(gemsNow) || 0) < pkg.price_gems) {
-          return Response.json({ error: `Gem tidak cukup. Butuh ${pkg.price_gems} 💎 (punya ${Number(gemsNow) || 0})` }, { status: 400, headers: corsHeaders });
+        if ((Number(gemsNow) || 0) < dPriceGems) {
+          return Response.json({ error: `Gem tidak cukup. Butuh ${dPriceGems} 💎 (punya ${Number(gemsNow) || 0})` }, { status: 400, headers: corsHeaders });
         }
-        const { error: gErr } = await admin.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -Number(pkg.price_gems) });
+        const { error: gErr } = await admin.rpc("add_account_gems", { p_visitor_id: visitorId, p_amount: -dPriceGems });
         if (gErr) return Response.json({ error: "Gagal memotong gem" }, { status: 400, headers: corsHeaders });
         await admin.from("gem_transactions").insert({
           visitor_id: visitorId,
-          amount: -Number(pkg.price_gems),
+          amount: -dPriceGems,
           type: "shop",
           description: `Voucher Diskon Lucky Royale ${pkg.discount_percent}%`,
         });

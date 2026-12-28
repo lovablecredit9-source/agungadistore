@@ -6,6 +6,8 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Crown, Gift, Sparkles, Check, Copy, Clock, Zap, MessageCircle } from "lucide-react";
 import { useStorePremium, usePremiumBenefits } from "@/hooks/useStorePremium";
+import { useDiscountEvent } from "@/hooks/useDiscountEvent";
+import { eventPrice } from "@/lib/discountEvent";
 import { buildBenefits, premiumPhase, STATUS_LABEL } from "@/components/premium/premiumBenefits";
 
 interface Plan {
@@ -25,6 +27,7 @@ interface Props {
 const formatPrice = (n: number) => "Rp " + n.toLocaleString("id-ID");
 
 export default function StorePremiumTab({ visitorId, onLoginRequired }: Props) {
+  const { pct: eventPct } = useDiscountEvent();
   const { toast } = useToast();
   const premium = useStorePremium(visitorId);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -378,7 +381,9 @@ export default function StorePremiumTab({ visitorId, onLoginRequired }: Props) {
                     <p className="text-[9px] text-muted-foreground mt-1">≈ {formatPrice(perDay)}/hari</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-base font-black bg-gradient-to-r from-amber-500 to-pink-500 bg-clip-text text-transparent">{formatPrice(p.price)}</p>
+                    {eventPct > 0 && <p className="text-[10px] text-muted-foreground line-through">{formatPrice(p.price)}</p>}
+                    <p className="text-base font-black bg-gradient-to-r from-amber-500 to-pink-500 bg-clip-text text-transparent">{formatPrice(eventPct > 0 ? eventPrice(p.price, eventPct) : p.price)}</p>
+                    {eventPct > 0 && <p className="text-[9px] font-bold text-rose-500">🎆 -{eventPct}% Tahun Baru</p>}
                     <Button size="sm" onClick={() => handleBuy(p)} className="mt-1 h-7 text-[10px] bg-gradient-to-r from-amber-500 to-yellow-500 text-white font-black">
                       <Zap className="w-3 h-3 mr-1" /> Beli
                     </Button>
@@ -433,7 +438,7 @@ export default function StorePremiumTab({ visitorId, onLoginRequired }: Props) {
             <div className="space-y-1">
               <h3 className="flex items-center gap-2 text-base font-black"><Crown className="w-5 h-5 text-amber-500" /> Konfirmasi Pembelian</h3>
               <p className="text-xs text-muted-foreground">
-                Bayar <b>{formatPrice(pinDialog.price)}</b> dari saldo untuk <b>{pinDialog.name}</b>.
+                Bayar <b>{formatPrice(eventPct > 0 ? eventPrice(pinDialog.price, eventPct) : pinDialog.price)}</b> dari saldo untuk <b>{pinDialog.name}</b>.
               </p>
             </div>
             <div className="space-y-2">

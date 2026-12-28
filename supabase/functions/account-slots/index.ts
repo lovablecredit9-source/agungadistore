@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyAccountPin } from "../_shared/pin.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
@@ -58,7 +59,9 @@ Deno.serve(async (req) => {
     if (data.action === "status") return json({ ok: true, ...base });
 
     const fail = (error: string) => json({ ok: false, error, ...base });
-    const plan = PLANS[data.plan];
+    const basePlan = PLANS[data.plan];
+    // Diskon event global (mis. Tahun Baru) dihitung di server.
+    const plan = { ...basePlan, price: applyEventDiscount(basePlan.price, await getEventDiscountPct(admin)).final };
     if (s.permanent) return fail("Slot kamu sudah permanen");
     const pinErr = await verifyAccountPin(admin, data.visitorId, data.pin);
     if (pinErr) return fail(pinErr);

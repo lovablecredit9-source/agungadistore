@@ -1,3 +1,4 @@
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
 
@@ -157,7 +158,8 @@ Deno.serve(async (req) => {
     });
 
     const settings = await loadSettings(admin);
-    const price = priceForN(normalized.length, settings);
+    // Diskon event global (mis. Tahun Baru); jalur langsung memakai RPC confess_checkout yang menghitung hal yang sama.
+    const price = applyEventDiscount(priceForN(normalized.length, settings), await getEventDiscountPct(admin)).final;
     if (!price) return Response.json({ error: "Jumlah nomor tidak didukung" }, { status: 400, headers: corsHeaders });
 
     // === Validate voucher (if provided) ===

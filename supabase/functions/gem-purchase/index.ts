@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin, accountHasPin } from "../_shared/pin.ts";
 import { normalizePaymentSource, clampGemQuantity, computeGemOrder } from "../_shared/gem-order.ts";
+import { getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -65,7 +66,8 @@ Deno.serve(async (req) => {
     const pinErr = await verifyAccountPin(admin, visitorId, pin);
     if (pinErr) return Response.json({ error: pinErr }, { status: 401, headers: corsHeaders });
 
-    const order = computeGemOrder(pkg as any, quantity);
+    const eventPct = await getEventDiscountPct(admin);
+    const order = computeGemOrder(pkg as any, quantity, eventPct);
     if (!order.ok) {
       return Response.json({ error: order.error }, { status: 400, headers: corsHeaders });
     }
