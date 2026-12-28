@@ -157,14 +157,14 @@ describe("resolveWalletIdentity — 2FA wajib di backend", () => {
     const admin = make({ id: "w1", visitor_id: "v1", auth_user_id: "auth-1", totp_enabled: false });
     const r = await resolveWalletIdentity(req("tok-a"), admin, "v1");
     expect(r.ok).toBe(false);
-    expect(!r.ok && r.code).toBe("mfa_setup_required");
+    expect((r as { code?: string }).code).toBe("mfa_setup_required");
   });
 
   it("2FA aktif tetapi sesi belum lolos 2FA ditolak (mfa_required); setelah lolos diterima", async () => {
     const token = jwt("sess-1");
     const admin = fakeAdmin({ user_balances: [{ id: "w1", visitor_id: "v1", auth_user_id: "auth-1", totp_enabled: true }], wallet_mfa_sessions: [] }, { [token]: { id: "auth-1" } });
     const denied = await resolveWalletIdentity(req(token), admin, "v1");
-    expect(!denied.ok && denied.code).toBe("mfa_required");
+    expect((denied as { code?: string }).code).toBe("mfa_required");
     admin.db.wallet_mfa_sessions.push({ session_id: "sess-1", auth_user_id: "auth-1" });
     const ok = await resolveWalletIdentity(req(token), admin, "v1");
     expect(ok.ok).toBe(true);
@@ -180,7 +180,7 @@ describe("resolveWalletIdentity — 2FA wajib di backend", () => {
   it("wallet lama (visitor_id) tanpa 2FA ditolak, dengan 2FA diterima; requireMfa:false untuk halaman keamanan", async () => {
     const off = fakeAdmin({ user_balances: [{ id: "w9", visitor_id: "v9", auth_user_id: null, totp_enabled: false }] });
     const a = await resolveWalletIdentity(req(), off, "v9");
-    expect(!a.ok && a.code).toBe("mfa_setup_required");
+    expect((a as { code?: string }).code).toBe("mfa_setup_required");
     const b = await resolveWalletIdentity(req(), off, "v9", { requireMfa: false });
     expect(b.ok).toBe(true);
     const on = fakeAdmin({ user_balances: [{ id: "w9", visitor_id: "v9", auth_user_id: null, totp_enabled: true }] });
@@ -190,7 +190,7 @@ describe("resolveWalletIdentity — 2FA wajib di backend", () => {
   it("wallet yang tertaut akun login tidak bisa dibuka hanya dengan visitor_id", async () => {
     const admin = fakeAdmin({ user_balances: [{ id: "w1", visitor_id: "v1", auth_user_id: "auth-1", totp_enabled: true }] });
     const r = await resolveWalletIdentity(req(), admin, "v1");
-    expect(!r.ok && r.code).toBe("auth_required");
+    expect((r as { code?: string }).code).toBe("auth_required");
   });
 
   it("membaca session_id dari JWT", () => {

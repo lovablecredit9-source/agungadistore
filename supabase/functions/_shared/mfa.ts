@@ -29,7 +29,7 @@ export function base32Decode(input: string): Uint8Array {
 
 export async function totpCodeAt(secret: string, counter: number): Promise<string> {
   const keyData = base32Decode(secret);
-  const key = await crypto.subtle.importKey("raw", keyData, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", keyData as unknown as ArrayBuffer, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
   const buf = new ArrayBuffer(8);
   const view = new DataView(buf);
   view.setUint32(0, Math.floor(counter / 0x100000000));

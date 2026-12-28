@@ -1929,7 +1929,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
               </div>
               <p className="text-[10px] text-center text-muted-foreground">
                 {loginMethod === "manual"
-                  ? "Email / Username / No HP + Sandi (+ 2FA jika aktif)"
+                  ? "Email / Username / No HP + Sandi + kode 2FA (wajib)"
                   : "Ketik kode / scan barcode dari perangkat yang sudah login"}
               </p>
             </div>
@@ -2007,7 +2007,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3 text-primary" /> 2FA (jika aktif) diminta setelah sandi benar.
+                      <ShieldCheck className="w-3 h-3 text-primary" /> 2FA wajib: kode Google Authenticator diminta setelah sandi benar.
                     </p>
                     <button type="button" className="shrink-0 text-xs font-bold text-primary hover:underline" onClick={() => { setForgotOpen((v) => !v); setForgotEmail(loginId.includes("@") ? loginId : ""); }}>
                       Lupa sandi?
@@ -2076,7 +2076,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
               />
               <p className="text-[11px] text-muted-foreground flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3 text-primary" />
-                2FA (jika aktif) juga akan diminta setelah kode diverifikasi.
+                2FA wajib: kode Google Authenticator juga diminta setelah kode diverifikasi.
               </p>
             </div>
           )}
