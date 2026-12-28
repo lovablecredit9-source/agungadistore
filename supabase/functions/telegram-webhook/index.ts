@@ -1,5 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyAccountPin, accountHasPin, accountPinVisitorId } from "../_shared/pin.ts";
+import {
+  readForceJoinConfig, isConfigComplete, checkMember, evaluateAccess, isCacheFresh, isOwnerUser,
+  welcomeText, welcomeKeyboard, grantedText, GRANTED_KB, incompleteText, incompleteKeyboard,
+  errorText, ERROR_KB, ownerText, OWNER_WELCOME_KB, type MemberCheck,
+} from "../_shared/force-join.ts";
 
 const WEB_URL = "https://agungadistore.lovable.app";
 const WA_NUMBER = "6285769302532";
@@ -3931,6 +3936,7 @@ const OWNER_KB = {
     [{ text: "📦 Kelola Produk", callback_data: "own_prod" }, { text: "👥 Kelola User", callback_data: "own_user" }],
     [{ text: "🎟️ Voucher", callback_data: "own_vch" }, { text: "💰 Deposit Pending", callback_data: "own_dep" }],
     [{ text: "📢 Broadcast", callback_data: "own_bc" }, { text: "📊 Statistik", callback_data: "own_stat" }],
+    [{ text: "🛡️ Force Join", callback_data: "own_fj" }],
     [{ text: "⬅️ Tutup", callback_data: "menu" }],
   ],
 };
@@ -4293,6 +4299,205 @@ async function ownerHandleBroadcast(admin: any, token: string, chatId: string, m
 
 
 
+// =========================================================================
+// ============ FORCE JOIN (Channel + Grup resmi) ==========================
+// =========================================================================
+
+// Mengembalikan true bila update sudah ditangani/diblokir oleh gerbang.
+async function forceJoinGate(admin: any, token: string, cfg: any, update: any): Promise<boolean> {
+  const cq = update.callback_query;
+  const msg = update.message ?? update.edited_message;
+  const from = cq?.from ?? msg?.from;
+  const chat = cq?.message?.chat ?? msg?.chat ?? (cq ? cq.from : null);
+  if (!from?.id || !chat?.id || from.is_bot) return false;
+  const isPrivate = chat.type === "private" || (!chat.type && !!cq);
+  if (!isPrivate) return false;
+
+  const userId = String(from.id);
+  const chatId = String(chat.id);
+  const key = String(cq?.data || "");
+  const cmd = String(msg?.text || "").trim().toLowerCase().split(/[\s@]/)[0];
+  const editId: number | null = cq?.message?.message_id ?? null;
+  const firstName = String(from.first_name || "");
+  const answer = async (text?: string, alert = false) => {
+    if (cq?.id) await tgApi(token, "answerCallbackQuery", { callback_query_id: cq.id, ...(text ? { text, show_alert: alert } : {}) }).catch(() => {});
+  };
+
+  // ----- Owner: bypass penuh (berdasarkan Telegram User ID, bukan username) -----
+  if (isOwnerUser(cfg.owner_id, userId)) {
+    if (cmd === "/start") {
+      await ensureChat(admin, token, chat, from, false);
+      await clearState(admin, chatId);
+      await tgApi(token, "sendMessage", { chat_id: chatId, text: ownerText(), parse_mode: "HTML", reply_markup: OWNER_WELCOME_KB });
+      return true;
+    }
+    if (key === "fj_verify" || key === "fj_menu") cq.data = "menu";
+    return false;
+  }
+
+  const fj = readForceJoinConfig(cfg);
+  if (!fj.enabled) {
+    if (key === "fj_verify" || key === "fj_menu") cq.data = "menu";
+    return false;
+  }
+
+  if (!isConfigComplete(fj)) {
+    await answer("⚠️ Verifikasi belum bisa dilakukan", true);
+    await sendOrEdit(token, chatId, editId, { text: errorText(null, null, true), parse_mode: "HTML", reply_markup: ERROR_KB });
+    return true;
+  }
+
+  const { data: fjRow } = await admin.from("telegram_chats")
+    .select("fj_channel_status, fj_group_status, fj_checked_at, fj_verified_at")
+    .eq("chat_id", chatId).maybeSingle();
+
+  // /start dan tombol Verify selalu cek ulang langsung ke Telegram.
+  const forceLive = key === "fj_verify" || cmd === "/start";
+  if (!forceLive && isCacheFresh(fjRow)) {
+    if (key === "fj_menu") cq.data = "menu";
+    return false;
+  }
+
+  if (!fjRow) await ensureChat(admin, token, chat, from, false);
+  const [ch, gr] = await Promise.all([
+    checkMember(token, fj.channelId, userId),
+    checkMember(token, fj.groupId, userId),
+  ]);
+  const result = evaluateAccess(ch, gr);
+  const passed = result === "granted";
+  const nowIso = new Date().toISOString();
+  const wasVerified = fjRow?.fj_channel_status === "joined" && fjRow?.fj_group_status === "joined" && !!fjRow?.fj_verified_at;
+  await admin.from("telegram_chats").update({
+    fj_channel_status: ch.state,
+    fj_group_status: gr.state,
+    fj_checked_at: nowIso,
+    fj_verified_at: passed ? (wasVerified ? fjRow.fj_verified_at : nowIso) : null,
+  }).eq("chat_id", chatId);
+  await admin.from("telegram_force_join_log").insert({
+    chat_id: chatId,
+    user_id: userId,
+    channel_status: ch.status || ch.state,
+    group_status: gr.status || gr.state,
+    result,
+    error: [ch.error && `channel: ${ch.error}`, gr.error && `group: ${gr.error}`].filter(Boolean).join(" | ") || null,
+  }).then(() => {}, (e: unknown) => console.error("force join log error", e));
+
+  const showResult = async () => {
+    if (result === "error") {
+      await sendOrEdit(token, chatId, editId, { text: errorText(ch, gr), parse_mode: "HTML", reply_markup: ERROR_KB });
+    } else {
+      await sendOrEdit(token, chatId, editId, { text: incompleteText(ch, gr), parse_mode: "HTML", reply_markup: incompleteKeyboard(fj) });
+    }
+  };
+
+  if (key === "fj_verify") {
+    if (passed) {
+      await answer("✅ Keanggotaan terverifikasi");
+      await sendOrEdit(token, chatId, editId, { text: grantedText(firstName), parse_mode: "HTML", reply_markup: GRANTED_KB });
+    } else {
+      await answer(result === "error" ? "⚠️ Pemeriksaan gagal, coba lagi" : "🔒 Keanggotaan belum lengkap", result === "error");
+      await showResult();
+    }
+    return true;
+  }
+
+  if (passed) {
+    if (key === "fj_menu") cq.data = "menu";
+    return false; // lanjut ke handler lama (menu, command, fitur)
+  }
+
+  if (cmd === "/start" && result !== "error") {
+    await clearState(admin, chatId);
+    const pend = (c: MemberCheck) => (c.state === "joined" ? c : null);
+    await tgApi(token, "sendMessage", { chat_id: chatId, text: welcomeText(firstName, pend(ch), pend(gr)), parse_mode: "HTML", reply_markup: welcomeKeyboard(fj) });
+    return true;
+  }
+  await answer("🔒 Akses terkunci. Gabung Channel & Grup resmi dulu.", true);
+  await showResult();
+  return true;
+}
+
+function botUserId(token: string): string {
+  return String(token.split(":")[0] || "");
+}
+
+async function ownerShowForceJoin(admin: any, token: string, chatId: string, editMsgId: number | null, note = "") {
+  const { data: c } = await admin.from("telegram_bot_config")
+    .select("force_join_enabled, force_join_channel_id, force_join_channel_url, force_join_group_id, force_join_group_url")
+    .limit(1).maybeSingle();
+  const fj = readForceJoinConfig(c);
+  const botId = botUserId(token);
+  const botRole = async (id: string) => {
+    if (!id) return "—";
+    const r = await checkMember(token, id, botId);
+    if (r.state === "error") return `⚠️ ${esc(r.error || "gagal")}`;
+    return r.status === "administrator" || r.status === "creator" ? "✅ Admin" : r.state === "joined" ? "🟡 Member (bukan admin)" : "❌ Bot belum di dalam";
+  };
+  const [chRole, grRole] = await Promise.all([botRole(fj.channelId), botRole(fj.groupId)]);
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const [{ count: verified }, { count: checks24 }, { count: errors24 }] = await Promise.all([
+    admin.from("telegram_chats").select("chat_id", { count: "exact", head: true }).not("fj_verified_at", "is", null),
+    admin.from("telegram_force_join_log").select("id", { count: "exact", head: true }).gte("created_at", since),
+    admin.from("telegram_force_join_log").select("id", { count: "exact", head: true }).gte("created_at", since).eq("result", "error"),
+  ]);
+  const text = `🛡️ <b>FORCE JOIN</b>\n\nStatus: <b>${fj.enabled ? "🟢 Aktif" : "🔴 Nonaktif"}</b>${isConfigComplete(fj) ? "" : "\n⚠️ Konfigurasi belum lengkap"}\n\n📢 <b>Channel</b>\nID: <code>${esc(fj.channelId || "-")}</code>\nLink: ${esc(fj.channelUrl || "-")}\nBot: ${chRole}\n\n👥 <b>Grup</b>\nID: <code>${esc(fj.groupId || "-")}</code>\nLink: ${esc(fj.groupUrl || "-")}\nBot: ${grRole}\n\n✅ User terverifikasi: <b>${verified || 0}</b>\n🔎 Pemeriksaan 24 jam: <b>${checks24 || 0}</b> (error ${errors24 || 0})${note ? `\n\n${note}` : ""}`;
+  await sendOrEdit(token, chatId, editMsgId, {
+    text, parse_mode: "HTML", disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: [
+      [{ text: fj.enabled ? "🔴 Nonaktifkan" : "🟢 Aktifkan", callback_data: "own_fj_toggle" }],
+      [{ text: "📢 Ubah Channel", callback_data: "own_fj_ch" }, { text: "👥 Ubah Grup", callback_data: "own_fj_gr" }],
+      [{ text: "🔄 Cek Ulang", callback_data: "own_fj" }],
+      [{ text: "⬅️ Panel Owner", callback_data: "own_panel" }],
+    ] },
+  });
+}
+
+async function ownerToggleForceJoin(admin: any, token: string, chatId: string, editMsgId: number | null) {
+  const { data: c } = await admin.from("telegram_bot_config").select("*").limit(1).maybeSingle();
+  if (!c) return;
+  const fj = readForceJoinConfig(c);
+  if (!fj.enabled && !isConfigComplete(fj)) {
+    await ownerShowForceJoin(admin, token, chatId, editMsgId, "⚠️ Lengkapi ID & link Channel dan Grup dulu sebelum mengaktifkan.");
+    return;
+  }
+  await admin.from("telegram_bot_config").update({ force_join_enabled: !fj.enabled }).eq("id", c.id);
+  await ownerShowForceJoin(admin, token, chatId, editMsgId, fj.enabled ? "🔴 Force Join dinonaktifkan." : "🟢 Force Join diaktifkan.");
+}
+
+async function ownerAskForceJoinTarget(admin: any, token: string, chatId: string, kind: "ch" | "gr") {
+  await setState(admin, chatId, `own_fj_${kind}`, {});
+  const label = kind === "ch" ? "Channel" : "Grup";
+  await tgApi(token, "sendMessage", {
+    chat_id: chatId, parse_mode: "HTML", reply_markup: CANCEL_KB,
+    text: `✏️ <b>Ubah ${label}</b>\n\nKirim <b>ID</b> dan <b>link</b> dipisah spasi:\n<code>-1001234567890 https://t.me/+kodeundangan</code>\natau untuk ${label.toLowerCase()} publik:\n<code>@username https://t.me/username</code>\n\nBot harus sudah ada di ${label.toLowerCase()} tersebut (sebaiknya sebagai admin).`,
+  });
+}
+
+async function ownerHandleForceJoinTarget(admin: any, token: string, chatId: string, kind: "ch" | "gr", text: string) {
+  const [rawId, rawUrl] = text.trim().split(/\s+/);
+  if (!rawId || !rawUrl || !/^(-?\d{5,}|@[A-Za-z0-9_]{5,})$/.test(rawId) || !/^https:\/\/t\.me\/\S+$/.test(rawUrl)) {
+    await tgApi(token, "sendMessage", { chat_id: chatId, text: "⚠️ Format salah. Contoh: -1001234567890 https://t.me/+kode", reply_markup: CANCEL_KB });
+    return;
+  }
+  const res = await tgApi(token, "getChat", { chat_id: rawId }).catch(() => null);
+  const body = res ? await res.json().catch(() => null) : null;
+  if (!body?.ok) {
+    await tgApi(token, "sendMessage", { chat_id: chatId, text: `❌ Telegram tidak menemukan chat itu atau bot belum bergabung.\n${String(body?.description || "")}`.trim(), reply_markup: CANCEL_KB });
+    return;
+  }
+  const realId = String(body.result.id);
+  const { data: c } = await admin.from("telegram_bot_config").select("id").limit(1).maybeSingle();
+  if (!c) return;
+  const patch = kind === "ch"
+    ? { force_join_channel_id: realId, force_join_channel_url: rawUrl }
+    : { force_join_group_id: realId, force_join_group_url: rawUrl };
+  await admin.from("telegram_bot_config").update(patch).eq("id", c.id);
+  // Paksa semua user dicek ulang terhadap komunitas yang baru.
+  await admin.from("telegram_chats").update({ fj_checked_at: null }).not("fj_checked_at", "is", null);
+  await clearState(admin, chatId);
+  await ownerShowForceJoin(admin, token, chatId, null, `✅ ${kind === "ch" ? "Channel" : "Grup"} disimpan: <b>${esc(String(body.result.title || realId))}</b>`);
+}
+
 Deno.serve(async (req) => {
 
   if (req.method !== "POST") return new Response("ok");
@@ -4337,6 +4542,12 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ ok: true }));
       }
     }
+  }
+
+  // ===== Force Join gate: wajib gabung Channel + Grup resmi (chat pribadi; owner bypass) =====
+  if (cfg.enabled) {
+    const blocked = await forceJoinGate(admin, token, cfg, update);
+    if (blocked) return new Response(JSON.stringify({ ok: true }));
   }
 
   try {
@@ -4553,6 +4764,10 @@ Deno.serve(async (req) => {
         if (key.startsWith("own_dno:")) { await ownerRejectDeposit(admin, token, chatId, key.slice(8), editMsgId); return new Response(JSON.stringify({ ok: true })); }
         // Broadcast
         if (key === "own_bc") { await ownerStartBroadcast(admin, token, chatId); return new Response(JSON.stringify({ ok: true })); }
+        // Force Join
+        if (key === "own_fj") { await ownerShowForceJoin(admin, token, chatId, editMsgId); return new Response(JSON.stringify({ ok: true })); }
+        if (key === "own_fj_toggle") { await ownerToggleForceJoin(admin, token, chatId, editMsgId); return new Response(JSON.stringify({ ok: true })); }
+        if (key === "own_fj_ch" || key === "own_fj_gr") { await ownerAskForceJoinTarget(admin, token, chatId, key === "own_fj_ch" ? "ch" : "gr"); return new Response(JSON.stringify({ ok: true })); }
       }
 
 
@@ -5000,6 +5215,7 @@ Deno.serve(async (req) => {
         if (st === "own_usearch") { await ownerHandleUserSearch(admin, token, chatId, text); return new Response(JSON.stringify({ ok: true })); }
         if (st.startsWith("own_vc_")) { await ownerHandleVoucherStep(admin, token, chatId, st, data, text); return new Response(JSON.stringify({ ok: true })); }
         if (st === "own_bcast") { await ownerHandleBroadcast(admin, token, chatId, text); return new Response(JSON.stringify({ ok: true })); }
+        if (st === "own_fj_ch" || st === "own_fj_gr") { await ownerHandleForceJoinTarget(admin, token, chatId, st === "own_fj_ch" ? "ch" : "gr", text); return new Response(JSON.stringify({ ok: true })); }
       }
 
 

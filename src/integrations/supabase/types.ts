@@ -15180,6 +15180,11 @@ export type Database = {
           bot_username: string
           created_at: string
           enabled: boolean
+          force_join_channel_id: string | null
+          force_join_channel_url: string | null
+          force_join_enabled: boolean
+          force_join_group_id: string | null
+          force_join_group_url: string | null
           id: string
           last_broadcast_at: string | null
           maintenance_message: string
@@ -15198,6 +15203,11 @@ export type Database = {
           bot_username?: string
           created_at?: string
           enabled?: boolean
+          force_join_channel_id?: string | null
+          force_join_channel_url?: string | null
+          force_join_enabled?: boolean
+          force_join_group_id?: string | null
+          force_join_group_url?: string | null
           id?: string
           last_broadcast_at?: string | null
           maintenance_message?: string
@@ -15215,6 +15225,11 @@ export type Database = {
           bot_username?: string
           created_at?: string
           enabled?: boolean
+          force_join_channel_id?: string | null
+          force_join_channel_url?: string | null
+          force_join_enabled?: boolean
+          force_join_group_id?: string | null
+          force_join_group_url?: string | null
           id?: string
           last_broadcast_at?: string | null
           maintenance_message?: string
@@ -15276,6 +15291,10 @@ export type Database = {
           chat_id: string
           created_at: string
           first_name: string
+          fj_channel_status: string | null
+          fj_checked_at: string | null
+          fj_group_status: string | null
+          fj_verified_at: string | null
           id: string
           last_message: string
           last_message_at: string
@@ -15294,6 +15313,10 @@ export type Database = {
           chat_id: string
           created_at?: string
           first_name?: string
+          fj_channel_status?: string | null
+          fj_checked_at?: string | null
+          fj_group_status?: string | null
+          fj_verified_at?: string | null
           id?: string
           last_message?: string
           last_message_at?: string
@@ -15311,6 +15334,10 @@ export type Database = {
           chat_id?: string
           created_at?: string
           first_name?: string
+          fj_channel_status?: string | null
+          fj_checked_at?: string | null
+          fj_group_status?: string | null
+          fj_verified_at?: string | null
           id?: string
           last_message?: string
           last_message_at?: string
@@ -15366,6 +15393,40 @@ export type Database = {
           source?: string | null
           status?: string
           visitor_id?: string | null
+        }
+        Relationships: []
+      }
+      telegram_force_join_log: {
+        Row: {
+          channel_status: string | null
+          chat_id: string
+          created_at: string
+          error: string | null
+          group_status: string | null
+          id: string
+          result: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel_status?: string | null
+          chat_id: string
+          created_at?: string
+          error?: string | null
+          group_status?: string | null
+          id?: string
+          result: string
+          user_id: string
+        }
+        Update: {
+          channel_status?: string | null
+          chat_id?: string
+          created_at?: string
+          error?: string | null
+          group_status?: string | null
+          id?: string
+          result?: string
+          user_id?: string
         }
         Relationships: []
       }
