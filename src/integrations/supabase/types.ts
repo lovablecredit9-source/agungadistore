@@ -60,6 +60,40 @@ export type Database = {
         }
         Relationships: []
       }
+      account_security_events: {
+        Row: {
+          created_at: string
+          device: string | null
+          emailed: boolean
+          event_type: string
+          id: string
+          ip_address: string | null
+          status: string
+          user_balance_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          device?: string | null
+          emailed?: boolean
+          event_type: string
+          id?: string
+          ip_address?: string | null
+          status?: string
+          user_balance_id: string
+        }
+        Update: {
+          created_at?: string
+          device?: string | null
+          emailed?: boolean
+          event_type?: string
+          id?: string
+          ip_address?: string | null
+          status?: string
+          user_balance_id?: string
+        }
+        Relationships: []
+      }
       account_slot_subscriptions: {
         Row: {
           created_at: string
@@ -16066,6 +16100,7 @@ export type Database = {
           phone: string
           totp_backup_codes: string[]
           totp_enabled: boolean
+          totp_pending_secret: string | null
           totp_secret: string | null
           updated_at: string
           username: string
@@ -16089,6 +16124,7 @@ export type Database = {
           phone?: string
           totp_backup_codes?: string[]
           totp_enabled?: boolean
+          totp_pending_secret?: string | null
           totp_secret?: string | null
           updated_at?: string
           username: string
@@ -16111,6 +16147,7 @@ export type Database = {
           phone?: string
           totp_backup_codes?: string[]
           totp_enabled?: boolean
+          totp_pending_secret?: string | null
           totp_secret?: string | null
           updated_at?: string
           username?: string
@@ -16853,6 +16890,25 @@ export type Database = {
           trx_id?: string | null
           visitor_id?: string
           wa_number?: string
+        }
+        Relationships: []
+      }
+      wallet_mfa_sessions: {
+        Row: {
+          auth_user_id: string
+          session_id: string
+          verified_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth_user_id: string
+          session_id: string
+          verified_at?: string
+        }
+        Update: {
+          auth_user_id?: string
+          session_id?: string
+          verified_at?: string
         }
         Relationships: []
       }

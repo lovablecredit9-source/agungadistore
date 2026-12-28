@@ -31,7 +31,7 @@ import { lovable } from "@/integrations/lovable/index";
 import ProfileSecurityTop from "@/components/security/ProfileSecurityTop";
 import AccountAvatar from "@/components/AccountAvatar";
 import { formatWib } from "@/components/security/loginHistoryFormat";
-import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin } from "@/lib/authBridge";
+import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, notifyResetRequested, MIN_PASSWORD_LENGTH } from "@/lib/authBridge";
 
 type FnData = { error?: string } | null | undefined;
 function fnErrorContext(error: unknown): Response | undefined {
@@ -124,6 +124,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
       const r = await linkWallet();
       if (r.ok) finalizeLogin(r.user, data.session.user.email || "");
       else if (r.needTotp) setTwoFA({ stage: "verify", mode: "auth" });
+      else if (r.needTotpSetup) setTwoFA({ stage: "setup", mode: "auth", ...r.needTotpSetup });
       else if (r.code === "link_required") {
         setClaimOpen(true);
         toast({ title: "Google berhasil masuk", description: "Hubungkan ke akun Dompet Digital kamu untuk melanjutkan." });
@@ -179,6 +180,11 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
   const [twoFaCode, setTwoFaCode] = useState("");
   const [twoFaBusy, setTwoFaBusy] = useState(false);
   const [twoFaNewBackup, setTwoFaNewBackup] = useState<string[] | null>(null);
+  const [twoFaPendingCodes, setTwoFaPendingCodes] = useState<string[]>([]);
+  const [twoFaRotate, setTwoFaRotate] = useState<{ otpauth: string; secret: string } | null>(null);
+  const [twoFaRotateCode, setTwoFaRotateCode] = useState("");
+  const [otpInput, setOtpInput] = useState("");
+  const [otpFails, setOtpFails] = useState(0);
   const [twoFaBarcode, setTwoFaBarcode] = useState<{ otpauth: string; secret: string } | null>(null);
   const [twoFaSetup, setTwoFaSetup] = useState<{ otpauth: string; secret: string; backupCodes: string[] } | null>(null);
   const [twoFaSetupCode, setTwoFaSetupCode] = useState("");
@@ -307,8 +313,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       toast({ title: "Format email tidak valid", variant: "destructive" }); return;
     }
-    if (!password || password.length < 6) {
-      toast({ title: "Sandi minimal 6 karakter", variant: "destructive" }); return;
+    if (!password || password.length < MIN_PASSWORD_LENGTH) {
+      toast({ title: `Sandi minimal ${MIN_PASSWORD_LENGTH} karakter`, variant: "destructive" }); return;
     }
 
     setLoading(true);
@@ -333,6 +339,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     if (data.session) {
       const r = await linkWallet();
       if (r.ok) { finalizeLogin(r.user, cleanEmail); return; }
+      if (r.needTotpSetup) { setTwoFA({ stage: "setup", mode: "auth", ...r.needTotpSetup }); return; }
       if (r.message) toast({ title: "Gagal memuat akun", description: r.message, variant: "destructive" });
       return;
     }
@@ -366,6 +373,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const r = await linkWallet();
     if (r.ok) { finalizeLogin(r.user, fallbackEmail); return; }
     if (r.needTotp) { setTwoFA({ stage: "verify", mode: "auth" }); return; }
+    if (r.needTotpSetup) { setTwoFA({ stage: "setup", mode: "auth", ...r.needTotpSetup }); return; }
     if (r.code === "link_required") { setClaimOpen(true); return; }
     toast({ title: "Login gagal", description: r.message, variant: "destructive" });
     if (r.code === "email_not_confirmed") setVerifyEmail(fallbackEmail);
@@ -409,6 +417,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
         toast({ title: "Login gagal", description: msg || "Email/username atau sandi salah.", variant: "destructive" }); return;
       }
       if (data?.needTotp) { setTwoFA({ stage: "verify", mode: "password", loginId: id, password }); return; }
+      if (data?.needTotpSetup) { setTwoFA({ stage: "setup", mode: "password", loginId: id, password, otpauth: data.otpauth, secret: data.secret, backupCodes: data.backupCodes || [] }); return; }
       finalizeLogin(data.user, id.includes("@") ? id : "");
     } finally {
       setLoading(false);
@@ -434,12 +443,34 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const { error } = await supabase.auth.resetPasswordForEmail(target, { redirectTo: `${window.location.origin}/reset-password` });
     setLoading(false);
     if (error) { console.error("[reset]", error); toast({ title: "Gagal mengirim link", description: friendlyAuthError(error), variant: "destructive" }); return; }
+    await notifyResetRequested(target);
     toast({ title: "Permintaan diterima", description: "Jika email terdaftar, link reset sandi dikirim ke email tersebut." });
     setForgotOpen(false);
   }
 
+  // Verifikasi email dengan kode 6 digit dari email. Hasilnya hanya dianggap berhasil bila Supabase mengonfirmasi (ada sesi).
+  async function handleVerifyEmailOtp() {
+    if (!verifyEmail || otpInput.length !== 6 || otpFails >= 5) return;
+    setLoading(true);
+    const { data, error } = await supabase.auth.verifyOtp({ email: verifyEmail, token: otpInput, type: "signup" });
+    setLoading(false);
+    if (error || !data.session) {
+      setOtpFails((n) => n + 1);
+      setOtpInput("");
+      toast({ title: "Kode salah atau kedaluwarsa", description: error ? friendlyAuthError(error) : "Coba lagi atau kirim ulang email.", variant: "destructive" });
+      return;
+    }
+    const email = verifyEmail;
+    setVerifyEmail(null);
+    setOtpInput("");
+    setOtpFails(0);
+    markWalletAuthPending();
+    await completeAuthLogin(email);
+  }
+
   async function handleResendVerify() {
     if (!verifyEmail) return;
+    setOtpFails(0);
     setLoading(true);
     const { error } = await supabase.auth.resend({ type: "signup", email: verifyEmail, options: { emailRedirectTo: `${window.location.origin}/saldo` } });
     setLoading(false);
@@ -559,7 +590,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const { data, error } = await supabase.functions.invoke("balance-auth", { body });
     setTwoFALoading(false);
     if (error || data?.error) {
-      toast({ title: data?.error || "Kode 2FA salah", variant: "destructive" }); return;
+      toast({ title: (await readServerError(error, data)) || "Kode 2FA salah", variant: "destructive" }); return;
     }
     finalizeLogin(data.user, twoFA.loginId || "");
   }
@@ -874,7 +905,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     if (!currentUser) return;
     if (pwResetMode === "wa") {
       if (!waCode.trim()) { toast({ title: "Masukkan kode dari WhatsApp", variant: "destructive" }); return; }
-      if (!newPassword || newPassword.length < 6) { toast({ title: "Sandi baru minimal 6 karakter", variant: "destructive" }); return; }
+      if (!newPassword || newPassword.length < MIN_PASSWORD_LENGTH) { toast({ title: `Sandi baru minimal ${MIN_PASSWORD_LENGTH} karakter`, variant: "destructive" }); return; }
       setEditLoading(true);
       const { data, error } = await supabase.functions.invoke("balance-auth", {
         body: { action: "apply_reset_code", purpose: "password", visitorId: currentUser.visitor_id, code: waCode.trim(), newValue: newPassword },
@@ -887,8 +918,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
       if (!resetToken.trim()) {
         toast({ title: "Masukkan token reset", variant: "destructive" }); return;
       }
-      if (!newPassword || newPassword.length < 6) {
-        toast({ title: "Sandi baru minimal 6 karakter", variant: "destructive" }); return;
+      if (!newPassword || newPassword.length < MIN_PASSWORD_LENGTH) {
+        toast({ title: `Sandi baru minimal ${MIN_PASSWORD_LENGTH} karakter`, variant: "destructive" }); return;
       }
       setEditLoading(true);
       const { data, error } = await supabase.functions.invoke("balance-auth", {
@@ -909,8 +940,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
       if (!oldPassword) {
         toast({ title: "Masukkan sandi lama", variant: "destructive" }); return;
       }
-      if (!newPassword || newPassword.length < 6) {
-        toast({ title: "Sandi baru minimal 6 karakter", variant: "destructive" }); return;
+      if (!newPassword || newPassword.length < MIN_PASSWORD_LENGTH) {
+        toast({ title: `Sandi baru minimal ${MIN_PASSWORD_LENGTH} karakter`, variant: "destructive" }); return;
       }
       if (newPassword !== confirmPassword) {
         toast({ title: "Konfirmasi sandi tidak cocok", variant: "destructive" }); return;
@@ -922,6 +953,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
         setEditLoading(false);
         if (upErr) { console.error("[updateUser password]", upErr); toast({ title: "Gagal ubah sandi", description: friendlyAuthError(upErr), variant: "destructive" }); return; }
         toast({ title: "Sandi berhasil diubah ✅" });
+        await notifyPasswordChanged();
         sendAdminWaNotif("password_change", { metode: "sandi lama" }, currentUser.visitor_id);
         resetEditForm();
         return;
@@ -1037,7 +1069,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     });
     setTwoFaBusy(false);
     if (error || data?.error) { toast({ title: data?.error || "Gagal memulai setup 2FA", variant: "destructive" }); return; }
-    setTwoFaSetup({ otpauth: data.otpauth, secret: data.secret, backupCodes: data.backupCodes || [] });
+    setTwoFaSetup({ otpauth: data.otpauth, secret: data.secret, backupCodes: [] });
+    setTwoFaPendingCodes(Array.isArray(data.backupCodes) ? data.backupCodes : []);
     setTwoFaSetupCode("");
     setTwoFaSavedConfirm(false);
     setTwoFaBackupVisible(false);
@@ -1052,13 +1085,14 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     });
     setTwoFaBusy(false);
     if (error || data?.error) { toast({ title: data?.error || "Kode 2FA salah", variant: "destructive" }); return; }
-    const backupCodes = Array.isArray(data?.backupCodes) ? data.backupCodes : [];
+    const backupCodes: string[] = Array.isArray(data?.backupCodes) && data.backupCodes.length ? data.backupCodes : twoFaPendingCodes;
+    setTwoFaPendingCodes([]);
     setTwoFaSetup((prev) => prev ? { ...prev, backupCodes } : prev);
     setTwoFaSetupCode("");
     setTwoFaSavedConfirm(false);
     setTwoFaBackupVisible(true);
     setTwoFaStatus({ enabled: true, backupCount: backupCodes.length });
-    toast({ title: "2FA berhasil diaktifkan ✅", description: "8 kode cadangan sudah dibuat. Simpan sekarang." });
+    toast({ title: "2FA berhasil diaktifkan ✅", description: "8 kode cadangan (8 digit, sekali pakai) sudah dibuat. Simpan sekarang." });
     sendAdminWaNotif("enable_2fa", {}, currentUser.visitor_id);
 
   }
@@ -1092,22 +1126,38 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     setTwoFaCode("");
   }
 
-  async function handleDisableTwoFa() {
+  // 2FA wajib → tidak ada "nonaktifkan". Ganti HP = ganti perangkat authenticator (kode lama/cadangan wajib).
+  async function handleRotateStart() {
     if (!currentUser) return;
-    if (!/^\d{6}$/.test(twoFaCode)) { toast({ title: "Masukkan 6 digit kode authenticator atau kode cadangan", variant: "destructive" }); return; }
+    if (!/^(\d{6}|\d{8})$/.test(twoFaCode)) { toast({ title: "Masukkan 6 digit kode authenticator atau 8 digit kode cadangan", variant: "destructive" }); return; }
     setTwoFaBusy(true);
     const { data, error } = await supabase.functions.invoke("balance-auth", {
-      body: { action: "disable_2fa", visitorId: currentUser.visitor_id, totpCode: twoFaCode },
+      body: { action: "rotate_2fa_start", visitorId: currentUser.visitor_id, totpCode: twoFaCode },
     });
     setTwoFaBusy(false);
-    if (error || data?.error) { toast({ title: data?.error || "Gagal menonaktifkan 2FA", variant: "destructive" }); return; }
+    if (error || data?.error) { toast({ title: (await readServerError(error, data)) || "Gagal memulai penggantian authenticator", variant: "destructive" }); return; }
+    setTwoFaRotate({ otpauth: data.otpauth, secret: data.secret });
+    setTwoFaBarcode({ otpauth: data.otpauth, secret: data.secret });
+    setTwoFaRotateCode("");
     setTwoFaCode("");
-    setTwoFaNewBackup(null);
+  }
+
+  async function handleRotateConfirm() {
+    if (!currentUser) return;
+    if (!/^\d{6}$/.test(twoFaRotateCode)) { toast({ title: "Masukkan 6 digit kode dari authenticator baru", variant: "destructive" }); return; }
+    setTwoFaBusy(true);
+    const { data, error } = await supabase.functions.invoke("balance-auth", {
+      body: { action: "rotate_2fa_confirm", visitorId: currentUser.visitor_id, totpCode: twoFaRotateCode },
+    });
+    setTwoFaBusy(false);
+    if (error || data?.error) { toast({ title: (await readServerError(error, data)) || "Kode salah", variant: "destructive" }); return; }
+    setTwoFaRotate(null);
     setTwoFaBarcode(null);
-    setTwoFaSetup(null);
-    setTwoFaBackupVisible(false);
-    setTwoFaStatus({ enabled: false, backupCount: 0 });
-    toast({ title: "2FA berhasil dinonaktifkan" });
+    setTwoFaRotateCode("");
+    setTwoFaNewBackup(data.backupCodes || []);
+    setTwoFaBackupVisible(true);
+    loadTwoFaStatus();
+    toast({ title: "Authenticator diganti ✅", description: "Kode cadangan lama tidak berlaku lagi. Simpan 8 kode baru." });
   }
 
   // Show logged-in state
@@ -1150,6 +1200,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           onLogout={() => { void handleLogout(); }}
           onLogoutAll={handleLogoutAll}
           summaryRefreshKey={twoFaStatus?.enabled ? 1 : 0}
+          onOpen2fa={() => { setShowEditProfile(true); resetEditForm(); setEditSection("2fa"); loadTwoFaStatus(); }}
         />
 
         {showCodeCard && !banned && currentUser?.visitor_id && (
@@ -1489,7 +1540,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                     <ShieldCheck className={`h-4 w-4 ${twoFaStatus?.enabled ? "text-emerald-600" : "text-amber-600"}`} />
                     <p className="text-[11px] text-foreground">
                       Status 2FA:{" "}
-                      <span className="font-bold">{twoFaStatus?.enabled ? "Aktif ✅" : "Belum aktif"}</span>
+                      <span className="font-bold">{twoFaStatus?.enabled ? "Aktif ✅ (wajib)" : "Belum aktif — wajib diaktifkan"}</span>
                       {twoFaStatus?.enabled && (
                         <span className="text-muted-foreground"> • {twoFaStatus.backupCount} kode cadangan tersisa</span>
                       )}
@@ -1584,14 +1635,14 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                   ) : (
                     <>
                       <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        Masukkan 6 digit kode dari <b>Google Authenticator</b> untuk melihat barcode, membuat ulang kode cadangan, atau menonaktifkan 2FA.
+                        2FA <b>wajib</b> dan tidak bisa dimatikan. Masukkan 6 digit kode dari <b>Google Authenticator</b> untuk melihat barcode atau membuat ulang kode cadangan. Ganti HP? Pakai kode authenticator lama <i>atau</i> 8 digit kode cadangan, lalu pilih Ganti Perangkat Authenticator.
                       </p>
                       <Input
                         inputMode="numeric"
-                        maxLength={6}
-                        placeholder="6 digit kode authenticator"
+                        maxLength={8}
+                        placeholder="6 digit authenticator / 8 digit kode cadangan"
                         value={twoFaCode}
-                        onChange={(e) => setTwoFaCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        onChange={(e) => setTwoFaCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
                         className="text-center text-base font-bold tracking-[0.3em]"
                       />
                       <div className="grid grid-cols-2 gap-1.5">
@@ -1601,10 +1652,21 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                         <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={handleRegenBackup} disabled={twoFaBusy || twoFaCode.length !== 6}>
                           <KeyRound className="w-3.5 h-3.5" /> Kode Cadangan Baru
                         </Button>
-                        <Button size="sm" variant="destructive" className="col-span-2 gap-1 text-xs" onClick={handleDisableTwoFa} disabled={twoFaBusy || twoFaCode.length !== 6}>
-                          <X className="w-3.5 h-3.5" /> Nonaktifkan 2FA
+                        <Button size="sm" variant="outline" className="col-span-2 gap-1 text-xs" onClick={handleRotateStart} disabled={twoFaBusy || (twoFaCode.length !== 6 && twoFaCode.length !== 8)}>
+                          <Smartphone className="w-3.5 h-3.5" /> Ganti Perangkat Authenticator
                         </Button>
                       </div>
+
+                      {twoFaRotate && (
+                        <div className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">Scan barcode di bawah dengan authenticator <b>baru</b>, lalu masukkan 6 digit kodenya. 2FA lama tetap aktif sampai kode baru benar.</p>
+                          <Input inputMode="numeric" maxLength={6} placeholder="6 digit dari authenticator baru" value={twoFaRotateCode} onChange={(e) => setTwoFaRotateCode(e.target.value.replace(/\D/g, "").slice(0, 6))} className="text-center text-base font-bold tracking-[0.3em]" />
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <Button size="sm" variant="outline" className="text-xs" onClick={() => { setTwoFaRotate(null); setTwoFaBarcode(null); setTwoFaRotateCode(""); }}>Batal</Button>
+                            <Button size="sm" className="text-xs" onClick={handleRotateConfirm} disabled={twoFaBusy || twoFaRotateCode.length !== 6}>{twoFaBusy ? "Memproses..." : "Konfirmasi"}</Button>
+                          </div>
+                        </div>
+                      )}
 
                       {twoFaBarcode && (
                         <div className="rounded-lg border border-pink-200/60 bg-background p-3 space-y-2 text-center">
@@ -1743,6 +1805,13 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
             <p className="text-base font-extrabold">Cek email kamu</p>
             <p className="text-sm text-muted-foreground">Kami meminta pengiriman link verifikasi ke <span className="break-all font-bold text-foreground">{verifyEmail}</span>. Buka link itu untuk mengaktifkan akun, lalu kamu otomatis masuk ke Saldo.</p>
             <p className="text-xs text-muted-foreground">Tidak ada email? Cek folder spam, atau kirim ulang.</p>
+            <div className="space-y-2 rounded-xl border border-border bg-card/70 p-3 text-left">
+              <p className="text-xs font-semibold text-foreground">Email berisi kode 6 digit? Masukkan di sini</p>
+              <Input inputMode="numeric" maxLength={6} placeholder="6 digit kode dari email" value={otpInput} onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))} className="text-center text-lg font-bold tracking-[0.3em]" aria-label="Kode verifikasi email 6 digit" />
+              <Button className="h-10 w-full rounded-xl" onClick={handleVerifyEmailOtp} disabled={loading || otpInput.length !== 6 || otpFails >= 5}>{loading ? "Memeriksa..." : "Verifikasi kode"}</Button>
+              {otpFails >= 5 && <p className="text-xs text-destructive" role="alert">Terlalu banyak kode salah. Kirim ulang email untuk mendapat kode baru.</p>}
+              <p className="text-[11px] text-muted-foreground">Kode berlaku singkat dan hanya sekali pakai. Jika email hanya berisi tautan, cukup buka tautannya.</p>
+            </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <Button variant="outline" className="h-11 rounded-2xl" onClick={handleResendVerify} disabled={loading}>{loading ? "Mengirim..." : "Kirim ulang email"}</Button>
               <Button variant="ghost" className="h-11 rounded-2xl" onClick={() => { setVerifyEmail(null); setMode("login"); }}>Kembali ke login</Button>
@@ -1920,7 +1989,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                   className="pl-9 pr-10"
-                  placeholder={mode === "register" ? "Sandi (min. 6 karakter)" : "Sandi"}
+                  placeholder={mode === "register" ? "Sandi (min. 8 karakter)" : "Sandi"}
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

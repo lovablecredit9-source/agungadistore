@@ -4,7 +4,7 @@ import { KeyRound, Eye, EyeOff, CheckCircle2, AlertTriangle } from "lucide-react
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { friendlyAuthError } from "@/lib/authBridge";
+import { friendlyAuthError, notifyPasswordChanged, MIN_PASSWORD_LENGTH } from "@/lib/authBridge";
 
 type Stage = "checking" | "ready" | "invalid" | "done";
 
@@ -38,12 +38,13 @@ export default function ResetPassword() {
 
   async function submit() {
     setError(null);
-    if (pw.length < 6) return setError("Sandi minimal 6 karakter.");
+    if (pw.length < MIN_PASSWORD_LENGTH) return setError(`Sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`);
     if (pw !== pw2) return setError("Konfirmasi sandi tidak sama.");
     setBusy(true);
     const { error: e } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
     if (e) { console.error("[updateUser password]", e); return setError(friendlyAuthError(e)); }
+    await notifyPasswordChanged("Reset sandi lewat email pemulihan");
     setStage("done");
   }
 
@@ -71,7 +72,7 @@ export default function ResetPassword() {
         {stage === "ready" && (
           <div className="space-y-3">
             <div className="relative">
-              <Input type={show ? "text" : "password"} placeholder="Sandi baru (min. 6 karakter)" value={pw} onChange={(e) => setPw(e.target.value)} className="pr-10" autoComplete="new-password" />
+              <Input type={show ? "text" : "password"} placeholder="Sandi baru (min. 8 karakter)" value={pw} onChange={(e) => setPw(e.target.value)} className="pr-10" autoComplete="new-password" />
               <button type="button" aria-label={show ? "Sembunyikan sandi" : "Tampilkan sandi"} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" onClick={() => setShow(!show)}>
                 {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -85,7 +86,7 @@ export default function ResetPassword() {
         {stage === "done" && (
           <div className="space-y-3 text-center">
             <CheckCircle2 className="mx-auto h-10 w-10 text-primary" />
-            <p className="text-sm">Sandi berhasil diganti. Silakan masuk ke Saldo.</p>
+            <p className="text-sm">Sandi berhasil diganti. Silakan masuk ke Saldo. Kamu tetap perlu kode 2FA untuk membuka saldo.</p>
             <Button className="h-11 w-full rounded-2xl" onClick={async () => { await supabase.auth.signOut({ scope: "local" }); navigate("/saldo"); }}>Ke halaman login</Button>
           </div>
         )}

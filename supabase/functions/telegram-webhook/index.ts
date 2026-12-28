@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyAccountPin, accountHasPin, accountPinVisitorId } from "../_shared/pin.ts";
+import { verifyMfa, MFA_LOCK_MESSAGE } from "../_shared/mfa.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import {
   readForceJoinConfig, isConfigComplete, checkMember, checkMemberFollowMigration, evaluateAccess, isCacheFresh, isOwnerUser,
@@ -2673,6 +2674,38 @@ async function showSaldo(admin: any, token: string, chatId: string, visitorId: s
   });
 }
 
+// 2FA wajib juga di bot: akun tanpa 2FA harus mengaktifkannya di website; akun dengan 2FA memasukkan kode di chat.
+async function telegramNeedMfaSetup(admin: any, token: string, chatId: string) {
+  await clearState(admin, chatId);
+  await tgApi(token, "sendMessage", { chat_id: chatId, text: "🔒 <b>2FA wajib</b>\n\nAktifkan Google Authenticator di website (Saldo → Profil → Keamanan), lalu login lagi di sini.", parse_mode: "HTML", reply_markup: MENU });
+}
+
+async function askTelegramTotp(admin: any, token: string, chatId: string, visitorId: string, username: string) {
+  await setState(admin, chatId, "login_totp", { vid: visitorId, u: username });
+  await tgApi(token, "sendMessage", { chat_id: chatId, text: "🛡️ <b>Verifikasi 2 Langkah</b>\n\nKetik 6 digit kode dari Google Authenticator (atau kode cadangan 8 digit). Hapus pesanmu setelah masuk.", parse_mode: "HTML", reply_markup: CANCEL_KB });
+}
+
+async function handleLoginTotpStep(admin: any, token: string, chatId: string, data: any, text: string) {
+  const vid = String(data?.vid || "");
+  const { data: w } = await admin.from("user_balances").select("id, visitor_id, username, balance, bonus_balance, email, totp_enabled, totp_secret, totp_backup_codes").eq("visitor_id", vid).maybeSingle();
+  if (!w || !w.totp_enabled) { await telegramNeedMfaSetup(admin, token, chatId); return; }
+  const v = await verifyMfa(admin, w, text);
+  if (!v.ok) {
+    const msg = v.locked || v.justLocked ? `⛔ ${MFA_LOCK_MESSAGE}` : `❌ Kode 2FA salah. Sisa percobaan: ${v.attemptsLeft ?? 0}. Ketik lagi atau /batal:`;
+    if (v.locked || v.justLocked) await clearState(admin, chatId);
+    await tgApi(token, "sendMessage", { chat_id: chatId, text: msg, reply_markup: v.locked || v.justLocked ? MENU : CANCEL_KB });
+    return;
+  }
+  await completeLogin(admin, chatId, w.visitor_id, w.username);
+  const total = (Number(w.balance) || 0) + (Number(w.bonus_balance) || 0);
+  await tgApi(token, "sendMessage", {
+    chat_id: chatId,
+    text: `✅ <b>Login berhasil!</b>\n\nHalo <b>${esc(w.username)}</b> 👋\n💳 Total saldo: <b>${fmtRp(total)}</b>\n\nKetik /saldo untuk cek saldo kapan saja.`,
+    parse_mode: "HTML",
+    reply_markup: await buildMenu(admin, chatId, w.visitor_id),
+  });
+}
+
 async function doLoginByCode(admin: any, token: string, chatId: string, rawInput: string) {
   const code = rawInput.trim().toUpperCase();
   if (!/^[A-Z0-9]{6,12}$/.test(code)) {
@@ -2688,11 +2721,8 @@ async function doLoginByCode(admin: any, token: string, chatId: string, rawInput
     await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ Kode login tidak ditemukan atau sudah diganti. Cek lagi di website, lalu ketik kodenya:", reply_markup: CANCEL_KB });
     return;
   }
-  if (user.totp_enabled) {
-    await clearState(admin, chatId);
-    await tgApi(token, "sendMessage", { chat_id: chatId, text: "🔒 Akun ini memakai 2FA. Untuk keamanan, login lewat website ya.", reply_markup: MENU });
-    return;
-  }
+  if (!user.totp_enabled) { await telegramNeedMfaSetup(admin, token, chatId); return; }
+  if (user.totp_enabled) { await askTelegramTotp(admin, token, chatId, user.visitor_id, user.username); return; }
   await completeLogin(admin, chatId, user.visitor_id, user.username);
   const total = (Number(user.balance) || 0) + (Number(user.bonus_balance) || 0);
   await tgApi(token, "sendMessage", {
@@ -2733,11 +2763,8 @@ async function handleLoginManualStep(admin: any, token: string, chatId: string, 
       await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ Email/username/no HP atau sandi salah. Ketik <b>sandi</b> lagi, atau /batal:", parse_mode: "HTML", reply_markup: CANCEL_KB });
       return;
     }
-    if (user.totp_enabled) {
-      await clearState(admin, chatId);
-      await tgApi(token, "sendMessage", { chat_id: chatId, text: "🔒 Akun ini memakai 2FA. Untuk keamanan, login lewat website ya.", reply_markup: MENU });
-      return;
-    }
+    if (!user.totp_enabled) { await telegramNeedMfaSetup(admin, token, chatId); return; }
+    if (user.totp_enabled) { await askTelegramTotp(admin, token, chatId, user.visitor_id, user.username); return; }
     await completeLogin(admin, chatId, user.visitor_id, user.username);
     const total = (Number(user.balance) || 0) + (Number(user.bonus_balance) || 0);
     await tgApi(token, "sendMessage", {
@@ -2822,12 +2849,13 @@ async function handleRegisterStep(admin: any, token: string, chatId: string, sta
       await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ Gagal membuat akun: " + (error?.message || "coba lagi"), reply_markup: MENU });
       return;
     }
-    await completeLogin(admin, chatId, visitorId, created.username);
+    // 2FA wajib: akun baru belum boleh langsung masuk lewat bot. Aktifkan 2FA lewat website dulu.
+    await clearState(admin, chatId);
     await tgApi(token, "sendMessage", {
       chat_id: chatId,
-      text: `🎉 <b>Akun berhasil dibuat!</b>\n\n👤 Username: <b>${created.username}</b>\n🔑 Kode Login: <code>${loginCode}</code>\n\nSimpan kode login ini untuk masuk di perangkat lain. Kamu sudah otomatis login di bot ini. Ketik /saldo untuk cek saldo.`,
+      text: `🎉 <b>Akun berhasil dibuat!</b>\n\n👤 Username: <b>${esc(created.username)}</b>\n\n🔒 <b>2FA wajib.</b> Buka website → Saldo → login dengan sandi kamu, lalu aktifkan Google Authenticator. Setelah itu login lagi di sini dengan menu 🔑 Login.`,
       parse_mode: "HTML",
-      reply_markup: await buildMenu(admin, chatId, visitorId),
+      reply_markup: MENU,
     });
     return;
   }
@@ -4879,13 +4907,9 @@ Deno.serve(async (req) => {
             await sendOrEdit(token, chatId, editMsgId, { text: `👋 Berhasil logout.\n\n🔒 Akun cadangan <b>${esc(nu.username)}</b> memakai 2FA, tidak bisa auto-switch. Login manual lewat website atau pilih akun lain.`, parse_mode: "HTML", reply_markup: backKb([[{ text: "🔑 Login", callback_data: "login" }]]) });
             return new Response(JSON.stringify({ ok: true }));
           }
-          await completeLogin(admin, chatId, nu.visitor_id, nu.username);
-          const total = (Number(nu.balance) || 0) + (Number(nu.bonus_balance) || 0);
-          await sendOrEdit(token, chatId, editMsgId, {
-            text: `✅ <b>Berhasil logout.</b>\n\n🔄 Beralih otomatis ke akun <b>${esc(nu.username)}</b>\n💳 Total saldo: <b>${fmtRp(total)}</b>`,
-            parse_mode: "HTML",
-            reply_markup: await buildMenu(admin, chatId, nu.visitor_id),
-          });
+          // 2FA wajib: akun cadangan tanpa 2FA tidak boleh auto-switch.
+          await admin.from("telegram_chats").update({ tg_visitor_id: null, tg_state: "" }).eq("chat_id", chatId);
+          await sendOrEdit(token, chatId, editMsgId, { text: `👋 Berhasil logout.\n\n🔒 Akun cadangan <b>${esc(nu.username)}</b> belum mengaktifkan 2FA (wajib). Aktifkan di website, lalu login lagi.`, parse_mode: "HTML", reply_markup: backKb([[{ text: "🔑 Login", callback_data: "login" }]]) });
           return new Response(JSON.stringify({ ok: true }));
         }
         // Tidak ada akun tersisa
@@ -4942,9 +4966,11 @@ Deno.serve(async (req) => {
           return new Response(JSON.stringify({ ok: true }));
         }
         if (nu.totp_enabled) {
-          await sendOrEdit(token, chatId, editMsgId, { text: `🔒 Akun <b>${esc(nu.username)}</b> memakai 2FA. Login manual lewat website ya.`, parse_mode: "HTML", reply_markup: backKb([[{ text: "🔄 Ganti Akun", callback_data: "switch_account" }]]) });
+          await sendOrEdit(token, chatId, editMsgId, { text: `🔒 Akun <b>${esc(nu.username)}</b> memakai 2FA. Login manual (email/username + sandi + kode authenticator) lewat menu Login.`, parse_mode: "HTML", reply_markup: backKb([[{ text: "🔑 Login", callback_data: "login" }]]) });
           return new Response(JSON.stringify({ ok: true }));
         }
+        await sendOrEdit(token, chatId, editMsgId, { text: `🔒 Akun <b>${esc(nu.username)}</b> belum mengaktifkan 2FA (wajib). Aktifkan di website (Saldo → Profil → Keamanan), lalu login lagi.`, parse_mode: "HTML", reply_markup: backKb([[{ text: "🔄 Ganti Akun", callback_data: "switch_account" }]]) });
+        return new Response(JSON.stringify({ ok: true }));
         await completeLogin(admin, chatId, nu.visitor_id, nu.username);
         const total = (Number(nu.balance) || 0) + (Number(nu.bonus_balance) || 0);
         await sendOrEdit(token, chatId, editMsgId, {
@@ -5194,6 +5220,7 @@ Deno.serve(async (req) => {
       const st = row.tg_state as string;
       const data = (row.tg_data as any) || {};
       if (st === "login_code") { await doLoginByCode(admin, token, chatId, text); return new Response(JSON.stringify({ ok: true })); }
+      if (st === "login_totp") { await handleLoginTotpStep(admin, token, chatId, data, text); return new Response(JSON.stringify({ ok: true })); }
       if (st === "login_id" || st === "login_pw") { await handleLoginManualStep(admin, token, chatId, st, data, text); return new Response(JSON.stringify({ ok: true })); }
 
       if (st.startsWith("reg_")) { await handleRegisterStep(admin, token, chatId, st, data, text); return new Response(JSON.stringify({ ok: true })); }

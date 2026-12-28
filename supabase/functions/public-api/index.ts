@@ -1,3 +1,4 @@
+import { verifyMfa, MFA_LOCK_MESSAGE } from "../_shared/mfa.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyAccountPin, accountPinVisitorId } from "../_shared/pin.ts";
@@ -654,7 +655,7 @@ Deno.serve(async (req) => {
         const isPhone = /^[\d\+]/.test(identifier);
         const isEmail = identifier.includes("@");
 
-        let q = supabase.from("user_balances").select("id, visitor_id, username, phone, email, balance, password_hash");
+        let q = supabase.from("user_balances").select("id, visitor_id, username, phone, email, balance, password_hash, totp_enabled, totp_secret, totp_backup_codes");
         if (isEmail) {
           q = q.eq("email", identifier.toLowerCase());
         } else if (isPhone) {
@@ -670,6 +671,15 @@ Deno.serve(async (req) => {
         const hashBuffer = await crypto.subtle.digest("SHA-256", encoder.encode(password));
         const hashHex = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, "0")).join("");
         if (hashHex !== user.password_hash) return new Response(JSON.stringify({ error: "Password salah" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+        // 2FA wajib: login lewat bot tidak boleh melewati verifikasi dua langkah.
+        if (!user.totp_enabled) return new Response(JSON.stringify({ error: "2FA wajib. Aktifkan Google Authenticator di website (Saldo → Profil → Keamanan), lalu login lagi.", code: "mfa_setup_required" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        {
+          const totpCode = String(body.totp_code ?? body.totpCode ?? "").trim();
+          if (!totpCode) return new Response(JSON.stringify({ error: "Akun ini memakai 2FA. Kirim kode authenticator (totp_code) atau kode cadangan.", code: "need_totp", needTotp: true }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          const mv = await verifyMfa(supabase, user, totpCode);
+          if (!mv.ok) return new Response(JSON.stringify({ error: mv.locked || mv.justLocked ? MFA_LOCK_MESSAGE : "Kode 2FA / kode cadangan salah." }), { status: mv.locked || mv.justLocked ? 429 : 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
 
         result = { id: user.id, visitor_id: user.visitor_id, username: user.username, phone: user.phone, email: user.email, balance: user.balance };
         break;

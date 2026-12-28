@@ -58,7 +58,8 @@ export function ProfileSecurityHeader({ user, summary, loading }: { user: User; 
 export function SecuritySummaryCard({ summary, error, loading, onOpen, onRetry }: { summary: SecuritySummary | null; error: ApiError | null; loading: boolean; onOpen: () => void; onRetry: () => void }) {
   const items: Array<[string, string, boolean | null]> = summary ? [
     ["PIN", summary.pinActive ? "Aktif" : "Belum dibuat", summary.pinActive],
-    ["2FA", summary.twoFaEnabled ? "Aktif" : "Nonaktif", summary.twoFaEnabled],
+    ["2FA", summary.twoFaEnabled ? "Aktif (wajib)" : "Belum aktif — wajib", summary.twoFaEnabled],
+    ...(summary.twoFaEnabled && typeof summary.backupCodesLeft === "number" ? [["Kode cadangan", `${summary.backupCodesLeft} tersisa`, null] as [string, string, boolean | null]] : []),
     ["Email", summary.emailVerified === true ? "Terverifikasi" : summary.emailVerified === false ? "Belum terverifikasi" : "Tidak tertaut akun login", summary.emailVerified],
     ["Perangkat", `${summary.devices30d} perangkat (30 hari)`, null],
     ["Login terakhir", formatWib(summary.lastLoginAt), null],

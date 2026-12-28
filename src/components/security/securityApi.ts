@@ -10,7 +10,11 @@ export type SecuritySummary = {
   devices30d: number;
   lastLoginAt: string | null;
   globalSignOutSupported: boolean;
+  twoFaMandatory?: boolean;
+  backupCodesLeft?: number;
 };
+
+export type SecurityEventRow = { id: string; event_type: string; status: string; device: string | null; emailed: boolean; created_at: string };
 
 export type ApiError = { message: string; code?: string };
 
@@ -36,4 +40,8 @@ export function fetchLoginHistory(visitorId: string, opts: { days: 7 | 30 | 90; 
   return call<{ history: LoginHistoryRow[]; hasMore: boolean; nextBefore: string | null }>({
     action: "login_history", visitorId, days: opts.days, scope: opts.scope, before: opts.before ?? null, limit: opts.limit ?? 10,
   });
+}
+
+export function fetchSecurityEvents(visitorId: string) {
+  return call<{ success: boolean; events: SecurityEventRow[] }>({ action: "security_events", visitorId });
 }

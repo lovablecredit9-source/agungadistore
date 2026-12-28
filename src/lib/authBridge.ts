@@ -47,7 +47,8 @@ export function isSessionFromThisLogin(lastSignInAt: string | null | undefined, 
 
 // eslint-free shape of the wallet row returned by balance-auth.
 export type UserBalanceLike = { id: string; visitor_id: string; username: string; phone: string; email: string | null; balance: number };
-export type LinkResult = { ok: boolean; user?: UserBalanceLike; needTotp?: boolean; message?: string; code?: string };
+export type TotpSetupInfo = { otpauth: string; secret: string; backupCodes: string[] };
+export type LinkResult = { ok: boolean; user?: UserBalanceLike; needTotp?: boolean; needTotpSetup?: TotpSetupInfo; message?: string; code?: string };
 
 async function readFnError(error: unknown, data: { error?: string; code?: string } | null | undefined): Promise<{ message: string | null; code?: string }> {
   if (data?.error) return { message: String(data.error), code: data.code };
@@ -75,6 +76,7 @@ export async function linkWallet(totpCode?: string): Promise<LinkResult> {
     return { ok: false, message: e.message || "Data akun belum berhasil dimuat. Coba lagi.", code: e.code };
   }
   if (data?.needTotp) return { ok: false, needTotp: true };
+  if (data?.needTotpSetup) return { ok: false, needTotpSetup: { otpauth: data.otpauth, secret: data.secret, backupCodes: data.backupCodes || [] } };
   localStorage.setItem(WALLET_AUTH_FLAG, s.session.user.id);
   sessionStorage.removeItem(WALLET_AUTH_PENDING);
   return { ok: true, user: data.user };
@@ -134,3 +136,15 @@ export function friendlyAuthError(err: { message?: string; code?: string; status
   if (msg.includes("failed to fetch") || msg.includes("network")) return "Koneksi bermasalah. Periksa internet lalu coba lagi.";
   return err?.message || "Terjadi kesalahan. Coba lagi.";
 }
+
+/** Pemberitahuan keamanan lewat email (Gmail): identitas selalu diambil server dari sesi login. */
+export async function notifyPasswordChanged(detail?: string) {
+  try { await supabase.functions.invoke("balance-auth", { body: { action: "security_notice_self", event: "password_changed", detail, deviceInfo: deviceInfo() } }); } catch { /* best-effort */ }
+}
+
+/** Setelah resetPasswordForEmail: server mengirim email "permintaan reset" (maks. 1 per 15 menit per akun). */
+export async function notifyResetRequested(email: string) {
+  try { await supabase.functions.invoke("balance-auth", { body: { action: "notify_password_reset_requested", email, deviceInfo: deviceInfo() } }); } catch { /* best-effort */ }
+}
+
+export const MIN_PASSWORD_LENGTH = 8;

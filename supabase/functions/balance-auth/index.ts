@@ -2,6 +2,11 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isAdminRequest } from "../_shared/admin.ts";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 import { buildDeviceFields, normalizeHistoryQuery, serverIpFromHeaders } from "../_shared/login-device.ts";
+import {
+  generateTotpSecret, generateBackupCodes, hashBackupCodes, verifyMfa, markSessionMfa, otpauthUrl,
+  MFA_LOCK_MESSAGE, normalizeMfaCode, type MfaResult,
+} from "../_shared/mfa.ts";
+import { recordSecurityEvent, runInBackground } from "../_shared/security-events.ts";
 
 // Satu tempat pencatatan riwayat login: IP dari header server, detail perangkat terstruktur.
 // deno-lint-ignore no-explicit-any
@@ -100,57 +105,41 @@ async function hashPassword(password: string): Promise<string> {
   return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-// ===== TOTP (Google Authenticator) helpers =====
-const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-function generateTotpSecret(len = 20): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(len));
-  let bits = "";
-  for (const b of bytes) bits += b.toString(2).padStart(8, "0");
-  let out = "";
-  for (let i = 0; i + 5 <= bits.length; i += 5) out += B32_ALPHABET[parseInt(bits.slice(i, i + 5), 2)];
-  return out;
+// ===== 2FA (TOTP, kode cadangan, pembatasan percobaan) ada di ../_shared/mfa.ts =====
+const mfaPepper = () => Deno.env.get("LOGIN_CODE_SIGN_SECRET") ?? "";
+const bearerOf = (request: Request) => (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+const deviceLabel = (payload: any) => String(payload?.deviceInfo?.device || payload?.deviceInfo?.browser || "Perangkat tidak dikenal").slice(0, 160);
+
+// Mulai setup 2FA: rahasia baru + 8 kode cadangan (disimpan sebagai hash, teks asli hanya dikirim sekali ke pengguna).
+async function startTotpSetup(admin: ReturnType<typeof createClient>, row: { id: string; username?: string | null; email?: string | null; visitor_id?: string | null }) {
+  const secret = generateTotpSecret();
+  const backupCodes = generateBackupCodes();
+  await admin.from("user_balances").update({
+    totp_secret: secret,
+    totp_enabled: false,
+    totp_pending_secret: null,
+    totp_backup_codes: await hashBackupCodes(row.id, backupCodes, mfaPepper()),
+  }).eq("id", row.id);
+  const otpauth = otpauthUrl(String(row.username || row.email || row.visitor_id || "akun"), secret);
+  return { otpauth, secret, backupCodes };
 }
-function base32Decode(input: string): Uint8Array {
-  const clean = input.replace(/=+$/g, "").toUpperCase().replace(/\s/g, "");
-  let bits = "";
-  for (const c of clean) {
-    const idx = B32_ALPHABET.indexOf(c);
-    if (idx === -1) continue;
-    bits += idx.toString(2).padStart(5, "0");
+
+// Jawaban saat kode 2FA salah / terkunci. Percobaan salah ke-5 mengirim email "aktivitas mencurigakan".
+async function mfaDenied(admin: ReturnType<typeof createClient>, row: { id: string; email?: string | null }, v: MfaResult, request: Request, payload: any) {
+  if (v.locked) return Response.json({ error: MFA_LOCK_MESSAGE, locked: true }, { status: 429, headers: { ...corsHeaders, "Retry-After": "900" } });
+  if (v.justLocked) {
+    runInBackground(recordSecurityEvent(admin, {
+      walletId: row.id, email: row.email, event: "suspicious_activity", status: "GAGAL",
+      device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers),
+      detail: "Kode 2FA salah berulang kali. Akun dikunci sementara 15 menit.",
+    }));
+    return Response.json({ error: MFA_LOCK_MESSAGE, locked: true }, { status: 429, headers: { ...corsHeaders, "Retry-After": "900" } });
   }
-  const bytes: number[] = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
-  return new Uint8Array(bytes);
+  const left = v.attemptsLeft ?? 0;
+  return Response.json({ error: `Kode 2FA / kode cadangan salah. Sisa percobaan: ${left}.`, attemptsLeft: left }, { status: 401, headers: corsHeaders });
 }
-async function totpCodeAt(secret: string, counter: number): Promise<string> {
-  const keyData = base32Decode(secret);
-  const key = await crypto.subtle.importKey("raw", keyData, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  const buf = new ArrayBuffer(8);
-  const view = new DataView(buf);
-  view.setUint32(0, Math.floor(counter / 0x100000000));
-  view.setUint32(4, counter >>> 0);
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, buf));
-  const offset = sig[sig.length - 1] & 0x0f;
-  const bin = ((sig[offset] & 0x7f) << 24) | (sig[offset + 1] << 16) | (sig[offset + 2] << 8) | sig[offset + 3];
-  return String(bin % 1000000).padStart(6, "0");
-}
-async function verifyTotp(secret: string, token: string): Promise<boolean> {
-  if (!secret || !/^\d{6}$/.test(token || "")) return false;
-  const step = Math.floor(Date.now() / 1000 / 30);
-  // ±2 langkah (~±60-90 detik) untuk mentoleransi jam perangkat yang sedikit meleset
-  for (let w = -2; w <= 2; w++) {
-    if (await totpCodeAt(secret, step + w) === token) return true;
-  }
-  return false;
-}
-function generateBackupCodes(count = 8): string[] {
-  const codes: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-    codes.push(String(n).padStart(6, "0"));
-  }
-  return codes;
-}
+
+const MFA_SETUP_MSG = "Keamanan akun: 2FA wajib diaktifkan. Login dengan email/username & sandi, lalu aktifkan Google Authenticator.";
 
 // ===== Proteksi brute-force login (sederhana untuk user, ketat untuk penyerang) =====
 const LOGIN_MAX_FAIL = 5;          // 5 kali salah
@@ -227,6 +216,11 @@ async function finishLogin(admin: ReturnType<typeof createClient>, user: any, pa
     await insertLoginHistory(admin, request, payload, user.id, user.visitor_id, method);
   }
 
+  if (isNewDevice && user.email) {
+    runInBackground(recordSecurityEvent(admin, {
+      walletId: user.id, email: user.email, event: "login_new_device", device: deviceName, ip: serverIpFromHeaders(request.headers),
+    }));
+  }
   if (isNewDevice) {
     try {
       await admin.rpc("create_notification", {
@@ -513,17 +507,22 @@ Deno.serve(async (request) => {
         const { data: clash } = await admin.from("user_balances").select("id").ilike("email", authEmail.replace(/[\\%_]/g, "\\$&")).neq("id", row.id).limit(1).maybeSingle();
         if (!clash) { await admin.from("user_balances").update({ email: authEmail }).eq("id", row.id); row.email = authEmail; }
       }
-      // App-level 2FA stays separate from the login password.
+      // 2FA wajib: akun login tanpa 2FA harus mengaktifkannya dulu; yang sudah aktif harus memasukkan kode.
+      const mfaCode = normalizeMfaCode(payload.totpCode);
       if (row.totp_enabled) {
-        const code = String(payload.totpCode || "").trim();
-        if (!code) return Response.json({ success: true, needTotp: true }, { headers: corsHeaders });
-        let ok = await verifyTotp(row.totp_secret || "", code);
-        if (!ok && /^\d{6}$/.test(code) && Array.isArray(row.totp_backup_codes) && row.totp_backup_codes.includes(code)) {
-          await admin.from("user_balances").update({ totp_backup_codes: row.totp_backup_codes.filter((c: string) => c !== code) }).eq("id", row.id);
-          ok = true;
-        }
-        if (!ok) return Response.json({ error: "Kode 2FA / kode cadangan salah." }, { status: 401, headers: corsHeaders });
+        if (!mfaCode) return Response.json({ success: true, needTotp: true }, { headers: corsHeaders });
+        const v = await verifyMfa(admin, row, mfaCode);
+        if (!v.ok) return await mfaDenied(admin, row, v, request, payload);
+      } else if (mfaCode && row.totp_secret && /^\d{6}$/.test(mfaCode)) {
+        const v = await verifyMfa(admin, row, mfaCode, { allowBackup: false });
+        if (!v.ok) return await mfaDenied(admin, row, v, request, payload);
+        await admin.from("user_balances").update({ totp_enabled: true }).eq("id", row.id);
+        runInBackground(recordSecurityEvent(admin, { walletId: row.id, email: row.email, event: "2fa_enabled", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) }));
+      } else {
+        const setup = await startTotpSetup(admin, row);
+        return Response.json({ success: true, needTotpSetup: true, ...setup }, { headers: corsHeaders });
       }
+      await markSessionMfa(admin, token, authUser.id);
       const { totp_secret: _s, totp_backup_codes: _b, auth_user_id: _a, ...safe } = row as any;
       const res = await finishLogin(admin, safe, payload, authEmail, request, "auth");
       if (linked) console.log("auth_link linked wallet", row.id);
@@ -764,6 +763,10 @@ Deno.serve(async (request) => {
       if (!baseUser) {
         await logLoginAttempt(admin, identifier, false, clientIp);
         const left = Math.max(0, lock.remaining - 1);
+        if (left === 0) {
+          const target = await findAccountByIdentifier(admin, identifier);
+          if (target) runInBackground(recordSecurityEvent(admin, { walletId: target.id, email: target.email, event: "suspicious_activity", status: "GAGAL", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers), detail: `Sandi salah ${LOGIN_MAX_FAIL} kali. Login dikunci sementara ${LOGIN_WINDOW_MIN} menit.` }));
+        }
         return Response.json(
           {
             error: left > 0
@@ -796,31 +799,27 @@ Deno.serve(async (request) => {
         if (user.totp_enabled) {
           return Response.json({ success: true, needTotp: true, action: "need_totp" }, { headers: corsHeaders });
         }
-        // 2FA sekarang opsional: akun yang belum mengaktifkan 2FA bisa login biasa.
-        return await finishLogin(admin, user, payload, identifier, request);
+        // 2FA wajib: sandi benar tetapi 2FA belum aktif -> wajib aktifkan dulu, data akun belum diberikan.
+        const setup = await startTotpSetup(admin, user);
+        return Response.json({ success: true, needTotpSetup: true, action: "need_totp_setup", ...setup }, { headers: corsHeaders });
       }
 
       // ── STEP 2a: konfirmasi setup 2FA (scan lalu masukkan kode) ──
       if (action === "confirm_totp_setup") {
-        const code = String(payload.totpCode || "").trim();
+        if (user.totp_enabled) return Response.json({ error: "2FA sudah aktif. Masukkan kode dari authenticator." }, { status: 400, headers: corsHeaders });
         if (!user.totp_secret) return Response.json({ error: "Rahasia 2FA belum dibuat. Ulangi login." }, { status: 400, headers: corsHeaders });
-        const ok = await verifyTotp(user.totp_secret, code);
-        if (!ok) return Response.json({ error: "Kode 2FA salah. Pastikan waktu perangkat akurat." }, { status: 401, headers: corsHeaders });
+        const v = await verifyMfa(admin, user, payload.totpCode, { allowBackup: false });
+        if (!v.ok) return await mfaDenied(admin, user, v, request, payload);
         await admin.from("user_balances").update({ totp_enabled: true }).eq("id", user.id);
+        runInBackground(recordSecurityEvent(admin, { walletId: user.id, email: user.email, event: "2fa_enabled", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) }));
         return await finishLogin(admin, user, payload, identifier, request);
       }
 
-      // ── STEP 2b: verifikasi 2FA saat login (kode authenticator / kode cadangan) ──
+      // ── STEP 2b: verifikasi 2FA saat login (kode authenticator / kode cadangan sekali pakai) ──
       if (action === "verify_totp") {
-        const code = String(payload.totpCode || "").trim();
-        let ok = await verifyTotp(user.totp_secret || "", code);
-        if (!ok && /^\d{6}$/.test(code) && Array.isArray(user.totp_backup_codes) && user.totp_backup_codes.includes(code)) {
-          // Kode cadangan: pakai sekali lalu hapus
-          const remaining = user.totp_backup_codes.filter((c: string) => c !== code);
-          await admin.from("user_balances").update({ totp_backup_codes: remaining }).eq("id", user.id);
-          ok = true;
-        }
-        if (!ok) return Response.json({ error: "Kode 2FA / kode cadangan salah." }, { status: 401, headers: corsHeaders });
+        if (!user.totp_enabled) return Response.json({ error: MFA_SETUP_MSG, code: "mfa_setup_required" }, { status: 403, headers: corsHeaders });
+        const v = await verifyMfa(admin, user, payload.totpCode);
+        if (!v.ok) return await mfaDenied(admin, user, v, request, payload);
         return await finishLogin(admin, user, payload, identifier, request);
       }
     }
@@ -832,14 +831,14 @@ Deno.serve(async (request) => {
       if (!visitorId || !oldPassword || !newPassword) {
         return Response.json({ error: "Data tidak lengkap" }, { status: 400, headers: corsHeaders });
       }
-      if (newPassword.length < 6) {
-        return Response.json({ error: "Sandi baru minimal 6 karakter" }, { status: 400, headers: corsHeaders });
+      if (newPassword.length < 8) {
+        return Response.json({ error: "Sandi baru minimal 8 karakter" }, { status: 400, headers: corsHeaders });
       }
 
       const oldHash = await hashPassword(oldPassword);
       const { data: user } = await admin
         .from("user_balances")
-        .select("id")
+        .select("id, email")
         .eq("visitor_id", visitorId)
         .eq("password_hash", oldHash)
         .maybeSingle();
@@ -850,6 +849,7 @@ Deno.serve(async (request) => {
 
       const newHash = await hashPassword(newPassword);
       await admin.from("user_balances").update({ password_hash: newHash }).eq("id", user.id);
+      runInBackground(recordSecurityEvent(admin, { walletId: user.id, email: user.email, event: "password_changed", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) }));
 
       return Response.json({ success: true, message: "Sandi berhasil diubah" }, { headers: corsHeaders });
     }
@@ -860,8 +860,8 @@ Deno.serve(async (request) => {
       if (!visitorId || !resetToken || !newPassword) {
         return Response.json({ error: "Token dan sandi baru diperlukan" }, { status: 400, headers: corsHeaders });
       }
-      if (newPassword.length < 6) {
-        return Response.json({ error: "Sandi baru minimal 6 karakter" }, { status: 400, headers: corsHeaders });
+      if (newPassword.length < 8) {
+        return Response.json({ error: "Sandi baru minimal 8 karakter" }, { status: 400, headers: corsHeaders });
       }
 
       const { data: tokenRow } = await admin.from("password_reset_tokens")
@@ -882,6 +882,10 @@ Deno.serve(async (request) => {
       const newHash = await hashPassword(newPassword);
       await admin.from("user_balances").update({ password_hash: newHash }).eq("visitor_id", visitorId);
       await admin.from("password_reset_tokens").update({ is_used: true }).eq("id", tokenRow.id);
+      {
+        const { data: rw } = await admin.from("user_balances").select("id, email").eq("visitor_id", visitorId).maybeSingle();
+        if (rw) runInBackground(recordSecurityEvent(admin, { walletId: rw.id, email: rw.email, event: "password_changed", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers), detail: "Sandi direset memakai token reset." }));
+      }
 
       return Response.json({ success: true, message: "Sandi berhasil direset" }, { headers: corsHeaders });
     }
@@ -990,116 +994,100 @@ Deno.serve(async (request) => {
       return Response.json({ success: true, user: updated, nameChangesLeft: remaining, message: "Profil berhasil diperbarui" }, { headers: corsHeaders });
     }
 
-    // === 2FA MANAGEMENT (logged-in, keyed by visitorId) ===
-    if (action === "get_2fa_status") {
-      const { visitorId } = payload;
-      if (!visitorId) return Response.json({ error: "ID tidak ditemukan" }, { status: 400, headers: corsHeaders });
-      const { data: u } = await admin
-        .from("user_balances")
-        .select("totp_enabled, totp_backup_codes")
-        .eq("visitor_id", visitorId)
-        .maybeSingle();
-      if (!u) return Response.json({ error: "Akun tidak ditemukan" }, { status: 404, headers: corsHeaders });
-      return Response.json({
-        success: true,
-        enabled: !!u.totp_enabled,
-        backupCount: Array.isArray(u.totp_backup_codes) ? u.totp_backup_codes.length : 0,
-      }, { headers: corsHeaders });
-    }
-
-    if (action === "start_2fa_setup") {
-      const { visitorId } = payload;
-      if (!visitorId) return Response.json({ error: "ID tidak ditemukan" }, { status: 400, headers: corsHeaders });
-      const { data: u } = await admin
-        .from("user_balances")
-        .select("id, username, email, totp_enabled")
-        .eq("visitor_id", visitorId)
-        .maybeSingle();
-      if (!u) return Response.json({ error: "Akun tidak ditemukan" }, { status: 404, headers: corsHeaders });
-      if (u.totp_enabled) return Response.json({ error: "2FA sudah aktif" }, { status: 400, headers: corsHeaders });
-      const secret = generateTotpSecret();
-      await admin.from("user_balances").update({
-        totp_secret: secret,
-        totp_enabled: false,
-        totp_backup_codes: [],
-      }).eq("id", u.id);
-      const label = encodeURIComponent(`Agung Adi Store:${u.username || u.email || visitorId}`);
-      const otpauth = `otpauth://totp/${label}?secret=${secret}&issuer=Agung%20Adi%20Store&algorithm=SHA1&digits=6&period=30`;
-      return Response.json({ success: true, otpauth, secret }, { headers: corsHeaders });
-    }
-
-    if (action === "confirm_2fa_setup") {
-      const { visitorId } = payload;
-      const code = String(payload.totpCode || "").trim();
-      if (!visitorId) return Response.json({ error: "ID tidak ditemukan" }, { status: 400, headers: corsHeaders });
-      const { data: u } = await admin
-        .from("user_balances")
-        .select("id, totp_secret")
-        .eq("visitor_id", visitorId)
-        .maybeSingle();
-      if (!u || !u.totp_secret) return Response.json({ error: "Rahasia 2FA belum dibuat. Ulangi setup." }, { status: 400, headers: corsHeaders });
-      const ok = await verifyTotp(u.totp_secret, code);
-      if (!ok) return Response.json({ error: "Kode 2FA salah. Pastikan waktu perangkat akurat." }, { status: 401, headers: corsHeaders });
-      const backupCodes = generateBackupCodes(8);
-      await admin.from("user_balances").update({ totp_enabled: true, totp_backup_codes: backupCodes }).eq("id", u.id);
-      return Response.json({ success: true, backupCodes }, { headers: corsHeaders });
-    }
-
-    if (action === "regen_backup_codes") {
-      const { visitorId } = payload;
-      const code = String(payload.totpCode || "").trim();
-      if (!visitorId) return Response.json({ error: "ID tidak ditemukan" }, { status: 400, headers: corsHeaders });
-      const { data: u } = await admin
-        .from("user_balances")
-        .select("id, totp_secret, totp_enabled")
-        .eq("visitor_id", visitorId)
-        .maybeSingle();
-      if (!u || !u.totp_enabled) return Response.json({ error: "2FA belum aktif" }, { status: 400, headers: corsHeaders });
-      const ok = await verifyTotp(u.totp_secret || "", code);
-      if (!ok) return Response.json({ error: "Kode 2FA salah. Pastikan waktu perangkat akurat." }, { status: 401, headers: corsHeaders });
-      const backupCodes = generateBackupCodes(8);
-      await admin.from("user_balances").update({ totp_backup_codes: backupCodes }).eq("id", u.id);
-      return Response.json({ success: true, backupCodes }, { headers: corsHeaders });
-    }
-
-    if (action === "view_2fa_barcode") {
-      const { visitorId } = payload;
-      const code = String(payload.totpCode || "").trim();
-      if (!visitorId) return Response.json({ error: "ID tidak ditemukan" }, { status: 400, headers: corsHeaders });
-      const { data: u } = await admin
-        .from("user_balances")
-        .select("username, email, totp_secret, totp_enabled")
-        .eq("visitor_id", visitorId)
-        .maybeSingle();
-      if (!u || !u.totp_enabled || !u.totp_secret) return Response.json({ error: "2FA belum aktif" }, { status: 400, headers: corsHeaders });
-      const ok = await verifyTotp(u.totp_secret, code);
-      if (!ok) return Response.json({ error: "Kode 2FA salah. Pastikan waktu perangkat akurat." }, { status: 401, headers: corsHeaders });
-      const label = encodeURIComponent(`Agung Adi Store:${u.username || u.email || visitorId}`);
-      const otpauth = `otpauth://totp/${label}?secret=${u.totp_secret}&issuer=Agung%20Adi%20Store&algorithm=SHA1&digits=6&period=30`;
-      return Response.json({ success: true, otpauth, secret: u.totp_secret }, { headers: corsHeaders });
-    }
-
-    if (action === "disable_2fa") {
-      const { visitorId } = payload;
-      const code = String(payload.totpCode || "").trim();
-      if (!visitorId) return Response.json({ error: "ID tidak ditemukan" }, { status: 400, headers: corsHeaders });
-      const { data: u } = await admin
-        .from("user_balances")
-        .select("id, totp_secret, totp_enabled, totp_backup_codes")
-        .eq("visitor_id", visitorId)
-        .maybeSingle();
-      if (!u || !u.totp_enabled) return Response.json({ error: "2FA belum aktif" }, { status: 400, headers: corsHeaders });
-      let ok = await verifyTotp(u.totp_secret || "", code);
-      if (!ok && /^\d{6}$/.test(code) && Array.isArray(u.totp_backup_codes) && u.totp_backup_codes.includes(code)) {
-        ok = true;
+    // === 2FA MANAGEMENT (pemilik dibuktikan server: sesi login -> wallet; visitor_id hanya untuk wallet lama) ===
+    if (["get_2fa_status", "start_2fa_setup", "confirm_2fa_setup", "regen_backup_codes", "view_2fa_barcode", "disable_2fa", "rotate_2fa_start", "rotate_2fa_confirm"].includes(action)) {
+      const who = await resolveWalletIdentity(request, admin, payload.visitorId, { requireMfa: false });
+      if (!who.ok) return Response.json({ error: who.error, code: who.code }, { status: who.status, headers: corsHeaders });
+      const claimedVid = typeof payload.visitorId === "string" ? payload.visitorId.trim() : "";
+      if (claimedVid && claimedVid !== who.visitorId) {
+        return Response.json({ error: "Sesi login milik akun lain. Silakan login ulang akun ini.", code: "account_mismatch" }, { status: 409, headers: corsHeaders });
       }
-      if (!ok) return Response.json({ error: "Kode 2FA / kode cadangan salah." }, { status: 401, headers: corsHeaders });
-      await admin.from("user_balances").update({
-        totp_enabled: false,
-        totp_secret: null,
-        totp_backup_codes: [],
-      }).eq("id", u.id);
-      return Response.json({ success: true }, { headers: corsHeaders });
+      const { data: u } = await admin
+        .from("user_balances")
+        .select("id, username, email, visitor_id, totp_enabled, totp_secret, totp_pending_secret, totp_backup_codes")
+        .eq("id", who.walletId)
+        .maybeSingle();
+      if (!u) return Response.json({ error: "Akun tidak ditemukan" }, { status: 404, headers: corsHeaders });
+      const ev = { walletId: u.id, email: u.email, device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) };
+      const markIfSession = async () => {
+        if (who.via !== "auth") return;
+        const t = bearerOf(request);
+        const { data: au } = await admin.auth.getUser(t).catch(() => ({ data: null }));
+        if (au?.user) await markSessionMfa(admin, t, au.user.id);
+      };
+
+      if (action === "get_2fa_status") {
+        return Response.json({
+          success: true,
+          enabled: !!u.totp_enabled,
+          mandatory: true,
+          backupCount: Array.isArray(u.totp_backup_codes) ? u.totp_backup_codes.length : 0,
+        }, { headers: corsHeaders });
+      }
+
+      if (action === "start_2fa_setup") {
+        if (u.totp_enabled) return Response.json({ error: "2FA sudah aktif" }, { status: 400, headers: corsHeaders });
+        const setup = await startTotpSetup(admin, u);
+        return Response.json({ success: true, ...setup }, { headers: corsHeaders });
+      }
+
+      if (action === "confirm_2fa_setup") {
+        if (u.totp_enabled) return Response.json({ error: "2FA sudah aktif" }, { status: 400, headers: corsHeaders });
+        if (!u.totp_secret) return Response.json({ error: "Rahasia 2FA belum dibuat. Ulangi setup." }, { status: 400, headers: corsHeaders });
+        const v = await verifyMfa(admin, u, payload.totpCode, { allowBackup: false });
+        if (!v.ok) return await mfaDenied(admin, u, v, request, payload);
+        await admin.from("user_balances").update({ totp_enabled: true }).eq("id", u.id);
+        await markIfSession();
+        runInBackground(recordSecurityEvent(admin, { ...ev, event: "2fa_enabled" }));
+        // Kode cadangan sudah dikirim saat setup dimulai (hanya tersimpan sebagai hash).
+        return Response.json({ success: true, backupCodes: [] }, { headers: corsHeaders });
+      }
+
+      if (action === "disable_2fa") {
+        return Response.json({
+          error: "2FA wajib untuk melindungi saldo dan tidak bisa dinonaktifkan. Jika ganti HP, pakai \"Ganti Perangkat Authenticator\".",
+          code: "mfa_mandatory",
+        }, { status: 403, headers: corsHeaders });
+      }
+
+      // Aksi berikut butuh 2FA aktif + kode valid.
+      if (!u.totp_enabled) return Response.json({ error: "2FA belum aktif" }, { status: 400, headers: corsHeaders });
+
+      if (action === "regen_backup_codes") {
+        const v = await verifyMfa(admin, u, payload.totpCode, { allowBackup: false });
+        if (!v.ok) return await mfaDenied(admin, u, v, request, payload);
+        const backupCodes = generateBackupCodes();
+        await admin.from("user_balances").update({ totp_backup_codes: await hashBackupCodes(u.id, backupCodes, mfaPepper()) }).eq("id", u.id);
+        return Response.json({ success: true, backupCodes }, { headers: corsHeaders });
+      }
+
+      if (action === "view_2fa_barcode") {
+        const v = await verifyMfa(admin, u, payload.totpCode, { allowBackup: false });
+        if (!v.ok) return await mfaDenied(admin, u, v, request, payload);
+        return Response.json({ success: true, otpauth: otpauthUrl(String(u.username || u.email || u.visitor_id), u.totp_secret || ""), secret: u.totp_secret }, { headers: corsHeaders });
+      }
+
+      if (action === "rotate_2fa_start") {
+        // Pindah ke HP baru: wajib kode authenticator lama atau kode cadangan. 2FA lama tetap aktif sampai yang baru terkonfirmasi.
+        const v = await verifyMfa(admin, u, payload.totpCode);
+        if (!v.ok) return await mfaDenied(admin, u, v, request, payload);
+        const pending = generateTotpSecret();
+        await admin.from("user_balances").update({ totp_pending_secret: pending }).eq("id", u.id);
+        return Response.json({ success: true, otpauth: otpauthUrl(String(u.username || u.email || u.visitor_id), pending), secret: pending }, { headers: corsHeaders });
+      }
+
+      if (action === "rotate_2fa_confirm") {
+        if (!u.totp_pending_secret) return Response.json({ error: "Tidak ada penggantian authenticator yang sedang berjalan. Mulai lagi." }, { status: 400, headers: corsHeaders });
+        const v = await verifyMfa(admin, { id: u.id, totp_secret: u.totp_pending_secret, totp_backup_codes: [] }, payload.totpCode, { allowBackup: false });
+        if (!v.ok) return await mfaDenied(admin, u, v, request, payload);
+        const backupCodes = generateBackupCodes();
+        await admin.from("user_balances").update({
+          totp_secret: u.totp_pending_secret, totp_pending_secret: null,
+          totp_backup_codes: await hashBackupCodes(u.id, backupCodes, mfaPepper()),
+        }).eq("id", u.id);
+        runInBackground(recordSecurityEvent(admin, { ...ev, event: "2fa_device_changed" }));
+        return Response.json({ success: true, backupCodes }, { headers: corsHeaders });
+      }
     }
 
     if (action === "get_login_code" || action === "regenerate_login_code") {
@@ -1152,19 +1140,17 @@ Deno.serve(async (request) => {
         return Response.json({ error: "Kode login tidak ditemukan atau sudah diganti" }, { status: 401, headers: corsHeaders });
       }
 
-      // 2FA juga berlaku untuk login via kode/barcode
-      if (user.totp_enabled) {
-        const totpCode = String(payload.totpCode || "").trim();
+      // 2FA wajib juga untuk login via kode/barcode
+      if (!user.totp_enabled) {
+        return Response.json({ error: MFA_SETUP_MSG, code: "mfa_setup_required" }, { status: 403, headers: corsHeaders });
+      }
+      {
+        const totpCode = normalizeMfaCode(payload.totpCode);
         if (!totpCode) {
           return Response.json({ success: true, needTotp: true, action: "need_totp" }, { headers: corsHeaders });
         }
-        let ok = await verifyTotp(user.totp_secret || "", totpCode);
-        if (!ok && /^\d{6}$/.test(totpCode) && Array.isArray(user.totp_backup_codes) && user.totp_backup_codes.includes(totpCode)) {
-          const remaining = user.totp_backup_codes.filter((c: string) => c !== totpCode);
-          await admin.from("user_balances").update({ totp_backup_codes: remaining }).eq("id", user.id);
-          ok = true;
-        }
-        if (!ok) return Response.json({ error: "Kode 2FA / kode cadangan salah." }, { status: 401, headers: corsHeaders });
+        const v = await verifyMfa(admin, user, totpCode);
+        if (!v.ok) return await mfaDenied(admin, user, v, request, payload);
       }
 
       if (payload.deviceInfo) {
@@ -1235,16 +1221,14 @@ Deno.serve(async (request) => {
       if (!approvingUser?.id) return Response.json({ error: "Akun saldo web tidak ditemukan." }, { status: 404, headers: corsHeaders });
       const user = approvingUser;
 
-      if (user.totp_enabled) {
-        const totpCode = String(payload.totpCode || "").trim();
+      if (!user.totp_enabled) {
+        return Response.json({ error: MFA_SETUP_MSG, code: "mfa_setup_required" }, { status: 403, headers: corsHeaders });
+      }
+      {
+        const totpCode = normalizeMfaCode(payload.totpCode);
         if (!totpCode) return Response.json({ success: true, needTotp: true, action: "need_totp" }, { headers: corsHeaders });
-        let ok = await verifyTotp(user.totp_secret || "", totpCode);
-        if (!ok && /^\d{6}$/.test(totpCode) && Array.isArray(user.totp_backup_codes) && user.totp_backup_codes.includes(totpCode)) {
-          const remaining = user.totp_backup_codes.filter((c: string) => c !== totpCode);
-          await admin.from("user_balances").update({ totp_backup_codes: remaining }).eq("id", user.id);
-          ok = true;
-        }
-        if (!ok) return Response.json({ error: "Kode 2FA / kode cadangan salah." }, { status: 401, headers: corsHeaders });
+        const v = await verifyMfa(admin, user, totpCode);
+        if (!v.ok) return await mfaDenied(admin, user, v, request, payload);
       }
 
       if (visitorId) {
@@ -1260,11 +1244,49 @@ Deno.serve(async (request) => {
     }
 
 
+    // === NOTIFIKASI KEAMANAN ===
+    // Sandi diganti lewat akun login (identitas dari token, bukan dari body).
+    if (action === "security_notice_self") {
+      const event = String(payload.event || "");
+      if (event !== "password_changed") return Response.json({ error: "Jenis notifikasi tidak dikenal" }, { status: 400, headers: corsHeaders });
+      const t = bearerOf(request);
+      const { data: au } = await admin.auth.getUser(t).catch(() => ({ data: null }));
+      if (!au?.user) return Response.json({ error: "Sesi login tidak valid." }, { status: 401, headers: corsHeaders });
+      const { data: w } = await admin.from("user_balances").select("id, email").eq("auth_user_id", au.user.id).maybeSingle();
+      const target = w ?? null;
+      const mail = (au.user.email || target?.email || "").toLowerCase();
+      if (target) {
+        runInBackground(recordSecurityEvent(admin, { walletId: target.id, email: mail, event: "password_changed", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers), detail: String(payload.detail || "").slice(0, 120) || undefined }));
+      }
+      return Response.json({ success: true }, { headers: corsHeaders });
+    }
+
+    // Permintaan reset sandi (tanpa login): selalu menjawab sama, paling banyak 1 email per 15 menit per akun.
+    if (action === "notify_password_reset_requested") {
+      const em = String(payload.email || "").trim().toLowerCase();
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+        const { data: w } = await admin.from("user_balances").select("id, email").ilike("email", em.replace(/[\\%_]/g, "\\$&")).limit(1).maybeSingle();
+        if (w) runInBackground(recordSecurityEvent(admin, { walletId: w.id, email: w.email, event: "password_reset_requested", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) }));
+      }
+      return Response.json({ success: true }, { headers: corsHeaders });
+    }
+
+    if (action === "security_events") {
+      const who = await resolveWalletIdentity(request, admin, payload.visitorId, { requireMfa: false });
+      if (!who.ok) return Response.json({ error: who.error, code: who.code }, { status: who.status, headers: corsHeaders });
+      const claimedV = typeof payload.visitorId === "string" ? payload.visitorId.trim() : "";
+      if (claimedV && claimedV !== who.visitorId) return Response.json({ error: "Sesi login milik akun lain. Silakan login ulang akun ini.", code: "account_mismatch" }, { status: 409, headers: corsHeaders });
+      const { data: rows, error: evErr } = await admin.from("account_security_events").select("id, event_type, status, device, emailed, created_at")
+        .eq("user_balance_id", who.walletId).order("created_at", { ascending: false }).limit(30);
+      if (evErr) return Response.json({ error: "Riwayat aktivitas keamanan gagal dimuat." }, { status: 500, headers: corsHeaders });
+      return Response.json({ success: true, events: rows || [] }, { headers: corsHeaders });
+    }
+
     // === LOGIN HISTORY (owner-only) ===
     // Pemilik dibuktikan server-side lewat resolveWalletIdentity (sesi login -> wallet; visitor_id hanya
     // untuk wallet lama yang belum ditautkan). userBalanceId dari browser TIDAK dipakai sebagai otoritas.
     if (action === "login_history" || action === "security_summary") {
-      const who = await resolveWalletIdentity(request, admin, payload.visitorId);
+      const who = await resolveWalletIdentity(request, admin, payload.visitorId, { requireMfa: false });
       if (!who.ok) return Response.json({ error: who.error, code: who.code }, { status: who.status, headers: corsHeaders });
       const claimed = typeof payload.visitorId === "string" ? payload.visitorId.trim() : "";
       if (claimed && claimed !== who.visitorId) {
@@ -1278,7 +1300,7 @@ Deno.serve(async (request) => {
         const since = new Date(Date.now() - 30 * 86400000).toISOString();
         const [{ data: recent }, { data: acct }] = await Promise.all([
           admin.from("balance_login_history").select("logged_in_at, device_visitor_id, device_info, browser").eq("user_balance_id", who.walletId).gte("logged_in_at", since).order("logged_in_at", { ascending: false }).limit(200),
-          admin.from("user_balances").select("totp_enabled, auth_user_id").eq("id", who.walletId).maybeSingle(),
+          admin.from("user_balances").select("totp_enabled, totp_backup_codes, auth_user_id").eq("id", who.walletId).maybeSingle(),
         ]);
         const { data: pinRow } = await admin.from("user_pins").select("id").eq("visitor_id", who.visitorId).maybeSingle();
         let emailVerified: boolean | null = null;
@@ -1291,6 +1313,8 @@ Deno.serve(async (request) => {
           success: true,
           pinActive: !!pinRow,
           twoFaEnabled: !!acct?.totp_enabled,
+          twoFaMandatory: true,
+          backupCodesLeft: Array.isArray(acct?.totp_backup_codes) ? acct.totp_backup_codes.length : 0,
           emailVerified, // null = tidak ada akun login email yang tertaut (status tidak diketahui)
           linkedLogin: !!acct?.auth_user_id,
           devices30d: keys.size,
@@ -1461,8 +1485,9 @@ Deno.serve(async (request) => {
 
       // Kode benar -> terapkan
       if (purpose === "password") {
-        if (newValue.length < 6) return Response.json({ error: "Sandi baru minimal 6 karakter" }, { status: 400, headers: corsHeaders });
+        if (newValue.length < 8) return Response.json({ error: "Sandi baru minimal 8 karakter" }, { status: 400, headers: corsHeaders });
         await admin.from("user_balances").update({ password_hash: await hashPassword(newValue) }).eq("id", user.id);
+        runInBackground(recordSecurityEvent(admin, { walletId: user.id, email: user.email, event: "password_changed", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers), detail: "Sandi direset memakai kode WhatsApp." }));
       } else if (purpose === "pin") {
         if (!/^\d{6}$/.test(newValue)) return Response.json({ error: "PIN harus 6 digit angka" }, { status: 400, headers: corsHeaders });
         const pinHash = await hashPassword(newValue);

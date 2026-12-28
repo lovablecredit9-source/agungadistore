@@ -100,6 +100,9 @@ export default function TwoFactorAuth({ stage, otpauth, secret, backupCodes, loa
 
         {stage === "setup" ? (
           <div className="space-y-4">
+            <p className="rounded-lg bg-amber-50 p-2 text-[11px] text-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+              🔐 <b>2FA wajib</b> untuk melindungi akun dan saldo kamu. Akses saldo dibuka setelah aktivasi selesai.
+            </p>
             <p className="text-xs text-muted-foreground">
               Scan barcode ini di aplikasi <b>Google Authenticator</b>, lalu masukkan 6 digit kode yang muncul.
             </p>
@@ -139,7 +142,7 @@ export default function TwoFactorAuth({ stage, otpauth, secret, backupCodes, loa
             {backupCodes && backupCodes.length > 0 && (
               <div className="rounded-lg border border-amber-300/60 bg-amber-50 p-3 dark:bg-amber-950/20">
                 <p className="mb-1.5 flex items-center gap-1 text-xs font-bold text-amber-700 dark:text-amber-400">
-                  <KeyRound className="h-3.5 w-3.5" /> 8 Kode Cadangan (6 digit)
+                  <KeyRound className="h-3.5 w-3.5" /> 8 Kode Cadangan (sekali pakai)
                 </p>
                 <Button size="sm" variant="outline" className="mb-2 h-7 w-full gap-1 text-xs" onClick={() => setBackupVisible((v) => !v)}>
                   {backupVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -189,20 +192,20 @@ export default function TwoFactorAuth({ stage, otpauth, secret, backupCodes, loa
         ) : (
           <div className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Masukkan 6 digit kode dari <b>Google Authenticator</b>, atau salah satu <b>kode cadangan</b> kamu.
+              Masukkan 6 digit kode dari <b>Google Authenticator</b>, atau salah satu <b>kode cadangan</b> (8 digit, sekali pakai).
             </p>
             <Input
               inputMode="numeric"
-              maxLength={6}
-              placeholder="6 digit kode"
+              maxLength={8}
+              placeholder="6 digit kode / 8 digit kode cadangan"
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
               className="text-center text-lg font-bold tracking-[0.3em]"
               autoFocus
             />
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={onCancel} disabled={loading}>Batal</Button>
-              <Button className="flex-1" onClick={() => onSubmitCode(code)} disabled={loading || code.length !== 6}>
+              <Button className="flex-1" onClick={() => onSubmitCode(code)} disabled={loading || (code.length !== 6 && code.length !== 8)}>
                 {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Verifikasi & Masuk"}
               </Button>
             </div>

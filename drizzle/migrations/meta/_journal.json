@@ -204,6 +204,13 @@
       "when": 1798480125241,
       "tag": "0028_event_discount_point_booster",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798499882907,
+      "tag": "0029_security_upgrade_mfa_events",
+      "breakpoints": true
     }
   ]
 }
