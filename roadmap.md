@@ -1,7 +1,9 @@
 # Seller Center roadmap
 ## Upgrade keamanan (29 Des 2026)
 - [x] 2FA wajib di semua jalur login (web, kode/barcode, token WA, bot WA, bot Telegram), kode cadangan di-hash & sekali pakai, batas 5 percobaan, ganti perangkat authenticator, sandi min. 8, riwayat aktivitas keamanan, email keamanan via Gmail.
-- [ ] Email OTP 6 digit (5 menit) dan template email verifikasi/reset bermerek: menunggu owner memasang domain email sendiri.
+- [x] Email OTP 6 digit (5 menit) saat daftar, tautan reset sandi (30 menit, sekali pakai) dan kode ganti email dikirim lewat Gmail toko; diuji dengan email sungguhan (30 Des 2026).
+- [ ] Ganti email dengan kode Gmail belum diuji dengan akun yang sudah lolos 2FA; email pemberitahuan "sandi diubah" setelah reset belum diuji pada akun yang punya dompet.
+- [ ] Tiga akun login uji (cmelodi659+aasuji1/2/3@gmail.com) masih ada di daftar pengguna; owner bisa menghapusnya.
 - [ ] Fungsi saldo lama yang masih mengenali akun dari ID perangkat (belum lewat pemeriksaan identitas bersama) belum memeriksa 2FA per permintaan; perlu dipindah bertahap.
 - [ ] Belum diuji dengan akun asli: login Google + 2FA, reset sandi lewat email, bot WA/Telegram dengan kode 2FA.
 ## Update 3.5 + Event Tahun Baru 2027 (28 Des 2026)

@@ -4271,6 +4271,71 @@ export type Database = {
         }
         Relationships: []
       }
+      email_otp_codes: {
+        Row: {
+          attempts: number
+          code_hash: string
+          consumed_at: string | null
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          purpose: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          code_hash: string
+          consumed_at?: string | null
+          created_at?: string
+          email: string
+          expires_at: string
+          id?: string
+          purpose?: string
+        }
+        Update: {
+          attempts?: number
+          code_hash?: string
+          consumed_at?: string | null
+          created_at?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          purpose?: string
+        }
+        Relationships: []
+      }
+      email_reset_links: {
+        Row: {
+          auth_user_id: string
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          token_hash: string
+          used_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          auth_user_id: string
+          created_at?: string
+          email: string
+          expires_at: string
+          id?: string
+          token_hash: string
+          used_at?: string | null
+        }
+        Update: {
+          auth_user_id?: string
+          created_at?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          token_hash?: string
+          used_at?: string | null
+        }
+        Relationships: []
+      }
       event_shop_achievement_items: {
         Row: {
           created_at: string
@@ -17621,6 +17686,13 @@ export type Database = {
           label: string
         }[]
       }
+      auth_user_by_email: {
+        Args: { p_email: string }
+        Returns: {
+          confirmed: boolean
+          id: string
+        }[]
+      }
       auto_cancel_expired_deposits: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -17836,6 +17908,38 @@ export type Database = {
         Returns: number
       }
       deposit_bonus_amount: { Args: { p_amount: number }; Returns: number }
+      email_otp_issue: {
+        Args: {
+          p_cooldown_seconds?: number
+          p_email: string
+          p_hash: string
+          p_max_per_hour?: number
+          p_purpose: string
+          p_ttl_seconds?: number
+        }
+        Returns: Json
+      }
+      email_otp_verify: {
+        Args: {
+          p_email: string
+          p_hash: string
+          p_max_attempts?: number
+          p_purpose: string
+        }
+        Returns: Json
+      }
+      email_reset_claim: { Args: { p_hash: string }; Returns: Json }
+      email_reset_issue: {
+        Args: {
+          p_cooldown_seconds?: number
+          p_email: string
+          p_hash: string
+          p_max_per_hour?: number
+          p_ttl_seconds?: number
+          p_user: string
+        }
+        Returns: Json
+      }
       ensure_music_daily_quests: {
         Args: { p_visitor_id: string }
         Returns: {

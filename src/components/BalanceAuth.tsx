@@ -31,7 +31,7 @@ import { lovable } from "@/integrations/lovable/index";
 import ProfileSecurityTop from "@/components/security/ProfileSecurityTop";
 import AccountAvatar from "@/components/AccountAvatar";
 import { formatWib } from "@/components/security/loginHistoryFormat";
-import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, notifyResetRequested, MIN_PASSWORD_LENGTH } from "@/lib/authBridge";
+import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, authEmail, MIN_PASSWORD_LENGTH } from "@/lib/authBridge";
 
 type FnData = { error?: string } | null | undefined;
 function fnErrorContext(error: unknown): Response | undefined {
@@ -185,6 +185,17 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
   const [twoFaRotateCode, setTwoFaRotateCode] = useState("");
   const [otpInput, setOtpInput] = useState("");
   const [otpFails, setOtpFails] = useState(0);
+  const [verifyPw, setVerifyPw] = useState("");
+  const [verifyNeedsPw, setVerifyNeedsPw] = useState(false);
+  const [verifyMeta, setVerifyMeta] = useState<{ username?: string; phone?: string }>({});
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [emailOtpSentTo, setEmailOtpSentTo] = useState<string | null>(null);
+  const [emailOtp, setEmailOtp] = useState("");
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = setTimeout(() => setOtpCooldown((n) => Math.max(0, n - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [otpCooldown]);
   const [twoFaBarcode, setTwoFaBarcode] = useState<{ otpauth: string; secret: string } | null>(null);
   const [twoFaSetup, setTwoFaSetup] = useState<{ otpauth: string; secret: string; backupCodes: string[] } | null>(null);
   const [twoFaSetupCode, setTwoFaSetupCode] = useState("");
@@ -318,33 +329,28 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     }
 
     setLoading(true);
-    const cleanEmail = email.trim().toLowerCase();
-    const { data, error } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/saldo`,
-        data: { username: username.trim(), phone: phone.trim() },
-      },
-    });
+    await openEmailVerify(email.trim().toLowerCase(), password, { username: username.trim(), phone: phone.trim() });
     setLoading(false);
-    if (error) {
-      console.error("[signUp]", error);
-      toast({ title: "Pendaftaran gagal", description: friendlyAuthError(error), variant: "destructive" }); return;
+  }
+
+  // Kirim kode OTP 6 digit ke email lewat Gmail toko. true = ada kode yang bisa dimasukkan.
+  async function sendSignupCode(targetEmail: string): Promise<boolean> {
+    const r = await authEmail("signup_start", { email: targetEmail });
+    if (r.ok) {
+      setOtpCooldown(r.cooldown || 60); setOtpFails(0); setOtpInput("");
+      toast({ title: "Kode verifikasi dikirim", description: `Cek email ${targetEmail}. Kode berlaku 5 menit.` });
+      return true;
     }
-    // Email sudah terdaftar: Supabase mengembalikan user tanpa identities.
-    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-      toast({ title: "Pendaftaran gagal", description: "Email ini sudah terdaftar. Silakan login.", variant: "destructive" }); return;
-    }
-    if (data.session) {
-      const r = await linkWallet();
-      if (r.ok) { finalizeLogin(r.user, cleanEmail); return; }
-      if (r.needTotpSetup) { setTwoFA({ stage: "setup", mode: "auth", ...r.needTotpSetup }); return; }
-      if (r.message) toast({ title: "Gagal memuat akun", description: r.message, variant: "destructive" });
-      return;
-    }
-    markWalletAuthPending();
-    setVerifyEmail(cleanEmail);
+    if (r.retryAfter) setOtpCooldown(r.retryAfter);
+    toast({ title: r.code === "email_exists" ? "Pendaftaran gagal" : "Kode belum terkirim", description: r.message, variant: "destructive" });
+    return r.code === "cooldown";
+  }
+
+  async function openEmailVerify(targetEmail: string, pw: string, meta: { username?: string; phone?: string } = {}) {
+    setVerifyPw(pw);
+    setVerifyNeedsPw(pw.length < MIN_PASSWORD_LENGTH);
+    setVerifyMeta(meta);
+    if (await sendSignupCode(targetEmail)) setVerifyEmail(targetEmail);
   }
 
   function finalizeLogin(user: UserBalance, fallbackEmail: string) {
@@ -376,7 +382,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     if (r.needTotpSetup) { setTwoFA({ stage: "setup", mode: "auth", ...r.needTotpSetup }); return; }
     if (r.code === "link_required") { setClaimOpen(true); return; }
     toast({ title: "Login gagal", description: r.message, variant: "destructive" });
-    if (r.code === "email_not_confirmed") setVerifyEmail(fallbackEmail);
+    if (r.code === "email_not_confirmed") await openEmailVerify(fallbackEmail, password);
   }
 
   async function handleClaim() {
@@ -403,7 +409,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
         if (error.code !== "invalid_credentials") {
           console.error("[signIn]", error);
           toast({ title: "Login gagal", description: friendlyAuthError(error), variant: "destructive" });
-          if (error.code === "email_not_confirmed") setVerifyEmail(signInEmail);
+          if (error.code === "email_not_confirmed") await openEmailVerify(signInEmail, password);
           return;
         }
       }
@@ -440,42 +446,48 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const target = (forgotEmail || "").trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) { toast({ title: "Masukkan email yang terdaftar", variant: "destructive" }); return; }
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(target, { redirectTo: `${window.location.origin}/reset-password` });
+    const r = await authEmail("reset_request", { email: target });
     setLoading(false);
-    if (error) { console.error("[reset]", error); toast({ title: "Gagal mengirim link", description: friendlyAuthError(error), variant: "destructive" }); return; }
-    await notifyResetRequested(target);
-    toast({ title: "Permintaan diterima", description: "Jika email terdaftar, link reset sandi dikirim ke email tersebut." });
+    if (!r.ok) { toast({ title: "Gagal mengirim tautan", description: r.message, variant: "destructive" }); return; }
+    toast({ title: "Permintaan diterima", description: "Jika email terdaftar, tautan reset sandi dikirim ke email tersebut. Tautan berlaku 30 menit." });
     setForgotOpen(false);
   }
 
-  // Verifikasi email dengan kode 6 digit dari email. Hasilnya hanya dianggap berhasil bila Supabase mengonfirmasi (ada sesi).
+  // Verifikasi email dengan kode 6 digit. Kode diperiksa di server; akun baru aktif setelah server menyatakan kode benar.
   async function handleVerifyEmailOtp() {
     if (!verifyEmail || otpInput.length !== 6 || otpFails >= 5) return;
+    if (verifyPw.length < MIN_PASSWORD_LENGTH) { toast({ title: `Sandi minimal ${MIN_PASSWORD_LENGTH} karakter`, variant: "destructive" }); return; }
     setLoading(true);
-    const { data, error } = await supabase.auth.verifyOtp({ email: verifyEmail, token: otpInput, type: "signup" });
-    setLoading(false);
-    if (error || !data.session) {
-      setOtpFails((n) => n + 1);
+    const r = await authEmail("signup_verify", { email: verifyEmail, code: otpInput, password: verifyPw, ...verifyMeta });
+    if (!r.ok) {
+      setLoading(false);
       setOtpInput("");
-      toast({ title: "Kode salah atau kedaluwarsa", description: error ? friendlyAuthError(error) : "Coba lagi atau kirim ulang email.", variant: "destructive" });
+      if (r.code === "otp_locked") setOtpFails(5);
+      toast({ title: "Verifikasi gagal", description: r.message, variant: "destructive" });
       return;
     }
     const email = verifyEmail;
+    const { error } = await supabase.auth.signInWithPassword({ email, password: verifyPw });
+    setLoading(false);
     setVerifyEmail(null);
     setOtpInput("");
     setOtpFails(0);
-    markWalletAuthPending();
+    setVerifyPw("");
+    if (error) {
+      console.error("[signIn after verify]", error);
+      toast({ title: "Email terverifikasi ✅", description: "Silakan login dengan email dan sandi kamu." });
+      setMode("login");
+      return;
+    }
+    // Tanpa penanda login tertunda: hanya satu permintaan pembukaan dompet yang berjalan (sama seperti login biasa).
     await completeAuthLogin(email);
   }
 
   async function handleResendVerify() {
-    if (!verifyEmail) return;
-    setOtpFails(0);
+    if (!verifyEmail || otpCooldown > 0) return;
     setLoading(true);
-    const { error } = await supabase.auth.resend({ type: "signup", email: verifyEmail, options: { emailRedirectTo: `${window.location.origin}/saldo` } });
+    await sendSignupCode(verifyEmail);
     setLoading(false);
-    if (error) { console.error("[resend]", error); toast({ title: "Gagal mengirim ulang", description: friendlyAuthError(error), variant: "destructive" }); return; }
-    toast({ title: "Email verifikasi dikirim ulang", description: verifyEmail });
   }
 
   async function handleLoginWithCode(rawCode?: string) {
@@ -823,6 +835,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     setConfirmPin("");
     setUseResetToken(false);
     setEmailPassword("");
+    setEmailOtpSentTo(null);
+    setEmailOtp("");
     setEditSection(null);
     setShowNewPw(false);
     setPwResetMode("old");
@@ -993,12 +1007,25 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     } else {
       const authSess = await currentAuthSession();
       if (authSess) {
+        // Akun login: email baru harus dibuktikan dengan kode 6 digit yang dikirim ke email baru itu.
+        const target = editEmail.trim().toLowerCase();
         setEditLoading(true);
-        const { error: upErr } = await supabase.auth.updateUser({ email: editEmail.trim().toLowerCase() }, { emailRedirectTo: `${window.location.origin}/saldo` });
+        if (emailOtpSentTo !== target) {
+          const r = await authEmail("email_change_start", { newEmail: target });
+          setEditLoading(false);
+          if (!r.ok && r.code !== "cooldown") { toast({ title: "Gagal mengirim kode", description: r.message, variant: "destructive" }); return; }
+          setEmailOtpSentTo(target);
+          setEmailOtp("");
+          toast({ title: r.ok ? "Kode dikirim ke email baru" : "Kode sebelumnya masih berlaku", description: r.ok ? `${target} • berlaku 5 menit` : r.message });
+          return;
+        }
+        if (emailOtp.length !== 6) { setEditLoading(false); toast({ title: "Masukkan kode 6 digit dari email baru", variant: "destructive" }); return; }
+        const r = await authEmail("email_change_verify", { newEmail: target, code: emailOtp });
         setEditLoading(false);
-        if (upErr) { console.error("[updateUser email]", upErr); toast({ title: "Gagal ubah email", description: friendlyAuthError(upErr), variant: "destructive" }); return; }
-        // Email di dompet baru berubah setelah konfirmasi (disinkronkan saat login berikutnya).
-        toast({ title: "Cek email untuk konfirmasi", description: "Buka link konfirmasi yang dikirim. Email akun berubah setelah dikonfirmasi." });
+        if (!r.ok) { setEmailOtp(""); toast({ title: "Gagal ubah email", description: r.message, variant: "destructive" }); return; }
+        onLogin({ ...currentUser, email: target });
+        localStorage.setItem("balance_email", target);
+        toast({ title: "Email berhasil diubah ✅" });
         resetEditForm();
         return;
       }
@@ -1507,8 +1534,14 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                       <Input className="text-sm font-mono tracking-widest text-center" placeholder="Kode 6 digit" value={waCode} onChange={e => setWaCode(e.target.value.replace(/\D/g, ""))} maxLength={6} inputMode="numeric" />
                     </div>
                   )}
+                  {emailOtpSentTo && !emailUseWa && (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] text-emerald-600 text-center">Kode dikirim ke {emailOtpSentTo} • 5 menit, maksimal 5 kali salah</p>
+                      <Input className="text-sm font-mono tracking-widest text-center" placeholder="Kode 6 digit dari email baru" value={emailOtp} onChange={e => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} maxLength={6} inputMode="numeric" autoComplete="one-time-code" aria-label="Kode verifikasi email baru" />
+                    </div>
+                  )}
                   <Button size="sm" className="w-full gap-1.5" onClick={handleChangeEmail} disabled={editLoading}>
-                    <Mail className="w-3.5 h-3.5" /> {editLoading ? "Memproses..." : "Ubah Email"}
+                    <Mail className="w-3.5 h-3.5" /> {editLoading ? "Memproses..." : emailOtpSentTo && !emailUseWa ? "Verifikasi & Ubah Email" : "Ubah Email"}
                   </Button>
                 </div>
 
@@ -1803,17 +1836,20 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-4 text-center animate-fade-in" role="status">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary"><Mail className="h-6 w-6" /></div>
             <p className="text-base font-extrabold">Cek email kamu</p>
-            <p className="text-sm text-muted-foreground">Kami meminta pengiriman link verifikasi ke <span className="break-all font-bold text-foreground">{verifyEmail}</span>. Buka link itu untuk mengaktifkan akun, lalu kamu otomatis masuk ke Saldo.</p>
-            <p className="text-xs text-muted-foreground">Tidak ada email? Cek folder spam, atau kirim ulang.</p>
+            <p className="text-sm text-muted-foreground">Kode verifikasi 6 digit dikirim ke <span className="break-all font-bold text-foreground">{verifyEmail}</span>. Masukkan kodenya untuk mengaktifkan akun.</p>
+            <p className="text-xs text-muted-foreground">Tidak ada email? Cek folder spam, atau kirim ulang kode.</p>
             <div className="space-y-2 rounded-xl border border-border bg-card/70 p-3 text-left">
-              <p className="text-xs font-semibold text-foreground">Email berisi kode 6 digit? Masukkan di sini</p>
-              <Input inputMode="numeric" maxLength={6} placeholder="6 digit kode dari email" value={otpInput} onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))} className="text-center text-lg font-bold tracking-[0.3em]" aria-label="Kode verifikasi email 6 digit" />
+              <label htmlFor="email-otp" className="text-xs font-semibold text-foreground">Kode verifikasi email</label>
+              <Input id="email-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digit kode dari email" value={otpInput} onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))} className="text-center text-lg font-bold tracking-[0.3em]" />
+              {verifyNeedsPw && (
+                <Input type="password" autoComplete="new-password" placeholder={`Sandi akun (min. ${MIN_PASSWORD_LENGTH} karakter)`} value={verifyPw} onChange={(e) => setVerifyPw(e.target.value)} aria-label="Sandi akun" />
+              )}
               <Button className="h-10 w-full rounded-xl" onClick={handleVerifyEmailOtp} disabled={loading || otpInput.length !== 6 || otpFails >= 5}>{loading ? "Memeriksa..." : "Verifikasi kode"}</Button>
-              {otpFails >= 5 && <p className="text-xs text-destructive" role="alert">Terlalu banyak kode salah. Kirim ulang email untuk mendapat kode baru.</p>}
-              <p className="text-[11px] text-muted-foreground">Kode berlaku singkat dan hanya sekali pakai. Jika email hanya berisi tautan, cukup buka tautannya.</p>
+              {otpFails >= 5 && <p className="text-xs text-destructive" role="alert">Terlalu banyak kode salah. Kirim ulang untuk mendapat kode baru.</p>}
+              <p className="text-[11px] text-muted-foreground">Kode berlaku 5 menit, hanya sekali pakai, dan maksimal 5 kali salah. Jangan bagikan kode ini ke siapa pun.</p>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              <Button variant="outline" className="h-11 rounded-2xl" onClick={handleResendVerify} disabled={loading}>{loading ? "Mengirim..." : "Kirim ulang email"}</Button>
+              <Button variant="outline" className="h-11 rounded-2xl" onClick={handleResendVerify} disabled={loading || otpCooldown > 0}>{otpCooldown > 0 ? `Kirim ulang (${otpCooldown} dtk)` : loading ? "Mengirim..." : "Kirim ulang kode"}</Button>
               <Button variant="ghost" className="h-11 rounded-2xl" onClick={() => { setVerifyEmail(null); setMode("login"); }}>Kembali ke login</Button>
             </div>
           </div>
@@ -2017,7 +2053,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                     <div className="space-y-2 rounded-2xl border border-border bg-muted/40 p-3 animate-fade-in">
                       <p className="text-xs font-bold">Reset sandi lewat email</p>
                       <Input type="email" placeholder="Email terdaftar" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} />
-                      <Button className="h-11 w-full rounded-2xl" onClick={handleForgot} disabled={loading}>{loading ? "Mengirim..." : "Kirim link reset"}</Button>
+                      <Button className="h-11 w-full rounded-2xl" onClick={handleForgot} disabled={loading}>{loading ? "Mengirim..." : "Kirim tautan reset"}</Button>
                     </div>
                   )}
                 </div>

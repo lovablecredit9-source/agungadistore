@@ -232,3 +232,73 @@ describe("Email pemberitahuan keamanan (Gmail)", () => {
     expect(admin.db.account_security_events[0].event_type).toBe("2fa_enabled");
   });
 });
+
+// ---- OTP email & tautan reset lewat Gmail ----
+import {
+  generateOtp, generateResetToken, hashOtp, hashResetToken, buildOtpEmail, buildResetEmail, resolveAppBase,
+  OTP_SUBJECT, RESET_SUBJECT, OTP_TTL_SECONDS, OTP_MAX_ATTEMPTS, MIN_PASSWORD_LENGTH as SERVER_MIN_PW, APP_DEFAULT_BASE,
+} from "../../supabase/functions/_shared/auth-mail";
+
+describe("OTP email 6 digit", () => {
+  it("kode selalu 6 digit angka dan berlaku 5 menit, maksimal 5 kali salah", () => {
+    for (let i = 0; i < 200; i++) expect(generateOtp()).toMatch(/^\d{6}$/);
+    expect(OTP_TTL_SECONDS).toBe(300);
+    expect(OTP_MAX_ATTEMPTS).toBe(5);
+  });
+
+  it("yang disimpan adalah hash, bukan kode asli, dan terikat ke email + tujuan", async () => {
+    const h = await hashOtp("signup", "User@Mail.com ", "123456", "pepper");
+    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(h).not.toContain("123456");
+    expect(await hashOtp("signup", "user@mail.com", "123456", "pepper")).toBe(h);
+    expect(await hashOtp("signup", "user@mail.com", "123457", "pepper")).not.toBe(h);
+    expect(await hashOtp("signup", "lain@mail.com", "123456", "pepper")).not.toBe(h);
+    expect(await hashOtp("email_change:abc", "user@mail.com", "123456", "pepper")).not.toBe(h);
+    expect(await hashOtp("signup", "user@mail.com", "123456", "pepper-lain")).not.toBe(h);
+  });
+
+  it("email OTP memakai subjek dan isi sesuai template", () => {
+    const m = buildOtpEmail("048213");
+    expect(m.subject).toBe(OTP_SUBJECT);
+    expect(m.subject).toBe("🔐 Kode Keamanan Akun Kamu – AGUNG ADI STORE");
+    expect(m.text).toContain("048213");
+    expect(m.text).toContain("Kode berlaku selama 5 menit");
+    expect(m.text).toContain("Jangan pernah membagikan kode OTP");
+    expect(m.html).toContain("048213");
+    expect(m.html).toContain("Belanja Digital Mudah, Cepat, dan Aman.");
+  });
+});
+
+describe("Reset sandi lewat tautan email", () => {
+  it("token panjang, acak, dan disimpan sebagai hash", async () => {
+    const a = generateResetToken(); const b = generateResetToken();
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a).not.toBe(b);
+    const h = await hashResetToken(a, "pepper");
+    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(h).not.toContain(a);
+    expect(await hashResetToken(b, "pepper")).not.toBe(h);
+  });
+
+  it("email reset berisi tautan, masa berlaku 30 menit, dan tidak pernah berisi sandi", () => {
+    const link = "https://agungadistore.lovable.app/reset-password?token=abc";
+    const m = buildResetEmail(link);
+    expect(m.subject).toBe(RESET_SUBJECT);
+    expect(m.subject).toBe("🔑 Pemulihan Akun & Reset Kata Sandi – AGUNG ADI STORE");
+    expect(m.text).toContain(link);
+    expect(m.text).toContain("30 menit");
+    expect(m.html).toContain(`href="${link}"`);
+    expect(m.text).toContain("abaikan email ini");
+    expect(SERVER_MIN_PW).toBe(8);
+  });
+
+  it("tautan hanya mengarah ke alamat resmi aplikasi", () => {
+    expect(resolveAppBase("https://agungadistore.lovable.app")).toBe("https://agungadistore.lovable.app");
+    expect(resolveAppBase("https://id-preview--9938d2f7-32f1-4a21-8024-63ca072797fe.lovable.app")).toBe("https://id-preview--9938d2f7-32f1-4a21-8024-63ca072797fe.lovable.app");
+    expect(resolveAppBase("https://jahat.lovable.app")).toBe(APP_DEFAULT_BASE);
+    expect(resolveAppBase("https://agungadistore.lovable.app.evil.com")).toBe(APP_DEFAULT_BASE);
+    expect(resolveAppBase("http://agungadistore.lovable.app")).toBe(APP_DEFAULT_BASE);
+    expect(resolveAppBase(null)).toBe(APP_DEFAULT_BASE);
+    expect(resolveAppBase("bukan-url")).toBe(APP_DEFAULT_BASE);
+  });
+});

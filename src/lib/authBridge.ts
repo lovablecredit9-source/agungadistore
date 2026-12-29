@@ -142,9 +142,22 @@ export async function notifyPasswordChanged(detail?: string) {
   try { await supabase.functions.invoke("balance-auth", { body: { action: "security_notice_self", event: "password_changed", detail, deviceInfo: deviceInfo() } }); } catch { /* best-effort */ }
 }
 
-/** Setelah resetPasswordForEmail: server mengirim email "permintaan reset" (maks. 1 per 15 menit per akun). */
-export async function notifyResetRequested(email: string) {
-  try { await supabase.functions.invoke("balance-auth", { body: { action: "notify_password_reset_requested", email, deviceInfo: deviceInfo() } }); } catch { /* best-effort */ }
+export type AuthEmailResult = { ok: boolean; message?: string; code?: string; retryAfter?: number; cooldown?: number; valid?: boolean; email?: string };
+
+/**
+ * Email akun lewat Gmail toko (kode OTP verifikasi email, tautan reset sandi, ganti email).
+ * Kode dan token hanya diperiksa di server; browser tidak pernah menandai email terverifikasi sendiri.
+ */
+export async function authEmail(action: string, body: Record<string, unknown> = {}): Promise<AuthEmailResult> {
+  const { data, error } = await supabase.functions.invoke("auth-email", { body: { action, ...body } });
+  if (!error && !data?.error) return { ok: true, ...(data || {}) };
+  let payload: { error?: string; code?: string; retryAfter?: number } | null = data || null;
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (!payload?.error && ctx && typeof ctx.json === "function") {
+    try { payload = await ctx.json(); } catch { /* ignore */ }
+  }
+  if (error && !payload?.error) console.error(`[auth-email ${action}]`, error);
+  return { ok: false, message: payload?.error || "Koneksi bermasalah. Coba lagi.", code: payload?.code, retryAfter: payload?.retryAfter };
 }
 
 export const MIN_PASSWORD_LENGTH = 8;

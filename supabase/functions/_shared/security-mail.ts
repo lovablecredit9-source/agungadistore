@@ -1,5 +1,5 @@
 // Email pemberitahuan keamanan AGUNG ADI STORE.
-// Pengiriman memakai konektor Gmail (gateway) — bukan SMTP manual dan bukan jalur OTP/reset Supabase Auth.
+// Pengiriman memakai konektor Gmail (gateway) — bukan SMTP manual. OTP dan tautan reset memakai pengirim yang sama (auth-mail.ts).
 // Bagian murni (teks email) ada di atas supaya bisa diuji; pengiriman di bawah tidak pernah melempar error.
 
 declare const Deno: { env: { get(k: string): string | undefined } } | undefined;
@@ -13,6 +13,7 @@ export type SecurityEventType =
   | "2fa_device_changed"
   | "password_reset_requested"
   | "password_changed"
+  | "email_changed"
   | "suspicious_activity";
 
 export const SECURITY_EVENT_LABEL: Record<SecurityEventType, string> = {
@@ -22,6 +23,7 @@ export const SECURITY_EVENT_LABEL: Record<SecurityEventType, string> = {
   "2fa_device_changed": "Penggantian perangkat authenticator",
   password_reset_requested: "Permintaan reset password",
   password_changed: "Perubahan kata sandi",
+  email_changed: "Perubahan email akun",
   suspicious_activity: "Aktivitas keamanan mencurigakan",
 };
 

@@ -10,6 +10,7 @@ export const SECURITY_EVENT_TITLES: Record<string, string> = {
   "2fa_device_changed": "Perangkat authenticator diganti",
   password_reset_requested: "Permintaan reset sandi",
   password_changed: "Sandi diubah",
+  email_changed: "Email akun diganti",
   suspicious_activity: "Aktivitas mencurigakan",
 };
 

@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { KeyRound, Eye, EyeOff, CheckCircle2, AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { friendlyAuthError, notifyPasswordChanged, MIN_PASSWORD_LENGTH } from "@/lib/authBridge";
+import { friendlyAuthError, notifyPasswordChanged, authEmail, MIN_PASSWORD_LENGTH } from "@/lib/authBridge";
 
 type Stage = "checking" | "ready" | "invalid" | "done";
 
@@ -16,6 +16,8 @@ export default function ResetPassword() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Token dari tautan email (Gmail toko). Disimpan di memori saja dan dihapus dari alamat halaman.
+  const tokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     document.title = "Reset Sandi — Agung Adi Store";
@@ -25,6 +27,19 @@ export default function ResetPassword() {
       setError(params.get("error_code") === "otp_expired" ? "Link reset sandi sudah kedaluwarsa. Minta link baru dari halaman login." : "Link reset sandi tidak valid.");
       setStage("invalid");
       return;
+    }
+    const linkToken = new URLSearchParams(window.location.search).get("token");
+    if (linkToken) {
+      tokenRef.current = linkToken;
+      window.history.replaceState(null, "", window.location.pathname);
+      let alive = true;
+      authEmail("reset_check", { token: linkToken }).then((r) => {
+        if (!alive) return;
+        if (r.ok && r.valid) { setStage("ready"); return; }
+        setError(r.ok ? "Tautan reset sandi tidak valid, sudah dipakai, atau kedaluwarsa. Minta tautan baru dari halaman login." : r.message || null);
+        setStage("invalid");
+      });
+      return () => { alive = false; };
     }
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") setStage("ready");
@@ -41,6 +56,18 @@ export default function ResetPassword() {
     if (pw.length < MIN_PASSWORD_LENGTH) return setError(`Sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`);
     if (pw !== pw2) return setError("Konfirmasi sandi tidak sama.");
     setBusy(true);
+    if (tokenRef.current) {
+      const r = await authEmail("reset_apply", { token: tokenRef.current, password: pw });
+      setBusy(false);
+      if (!r.ok) {
+        setError(r.message || "Gagal menyimpan sandi baru.");
+        if (r.code === "reset_invalid") setStage("invalid");
+        return;
+      }
+      tokenRef.current = null;
+      setStage("done");
+      return;
+    }
     const { error: e } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
     if (e) { console.error("[updateUser password]", e); return setError(friendlyAuthError(e)); }
