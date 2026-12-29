@@ -47,7 +47,7 @@ export default function SecurityEventsPanel({ visitorId, refreshKey = 0 }: { vis
             <li key={r.id} className="flex items-start justify-between gap-3 py-2">
               <div className="min-w-0">
                 <p className={`text-xs font-semibold ${r.status === "failed" ? "text-destructive" : "text-foreground"}`}>{SECURITY_EVENT_TITLES[r.event_type] ?? r.event_type}</p>
-                <p className="break-words text-[11px] text-muted-foreground">{r.device || "Perangkat tidak diketahui"}{r.emailed ? " • email pemberitahuan terkirim" : ""}</p>
+                <p className="break-words text-[11px] text-muted-foreground">{r.device || "Perangkat tidak diketahui"}{r.emailed ? " • email pemberitahuan dikirim ke email akun" : ""}</p>
               </div>
               <time dateTime={r.created_at} className="shrink-0 text-right text-[11px] text-muted-foreground">{formatWib(r.created_at)}</time>
             </li>

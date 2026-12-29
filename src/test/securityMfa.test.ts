@@ -4,7 +4,7 @@ import {
   verifyMfa, sessionIdFromJwt, MFA_MAX_FAIL, BACKUP_HASH_PREFIX, normalizeMfaCode,
 } from "../../supabase/functions/_shared/mfa";
 import { resolveWalletIdentity } from "../../supabase/functions/_shared/wallet-identity";
-import { buildSecurityEmail, buildRawEmail, sendViaGmail, SECURITY_SUBJECT } from "../../supabase/functions/_shared/security-mail";
+import { buildSecurityEmail, buildRawEmail, sendViaGmail, SECURITY_SUBJECT, quotedPrintable, deliveryFromThread, maskEmail } from "../../supabase/functions/_shared/security-mail";
 import { recordSecurityEvent } from "../../supabase/functions/_shared/security-events";
 
 // ---- fake Supabase admin client (cukup untuk query yang dipakai helper 2FA) ----
@@ -300,5 +300,37 @@ describe("Reset sandi lewat tautan email", () => {
     expect(resolveAppBase("http://agungadistore.lovable.app")).toBe(APP_DEFAULT_BASE);
     expect(resolveAppBase(null)).toBe(APP_DEFAULT_BASE);
     expect(resolveAppBase("bukan-url")).toBe(APP_DEFAULT_BASE);
+  });
+});
+
+describe("Bukti pengiriman email Gmail", () => {
+  const decodeRaw = (raw: string) => Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  const qpDecode = (v: string) => Buffer.from(v.replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))), "latin1").toString("utf8");
+
+  it("penerima adalah email pengguna, pengirim adalah Gmail toko dengan nama toko", () => {
+    const mime = decodeRaw(buildRawEmail("pembeli@contoh.com", "🔐 Kode", "isi", "<p>isi</p>", "toko@gmail.com"));
+    expect(mime).toContain("To: pembeli@contoh.com\r\n");
+    expect(mime).toContain("From: AGUNG ADI STORE <toko@gmail.com>\r\n");
+    expect(mime).not.toContain("To: toko@gmail.com");
+  });
+
+  it("isi email utuh setelah dikodekan dan tiap baris maksimal 76 karakter", () => {
+    const text = "💜 HALO! Kode: 123456 = rahasia\nbaris berakhir spasi \n" + "panjang ".repeat(40);
+    const qp = quotedPrintable(text);
+    for (const line of qp.split("\r\n")) expect(line.length).toBeLessThanOrEqual(76);
+    expect(qpDecode(qp).replace(/\r\n/g, "\n")).toBe(text);
+  });
+
+  it("membedakan tercatat di Terkirim, ditolak (bounce), dan belum diketahui", () => {
+    const own = { id: "m1", labelIds: ["SENT"], payload: { headers: [{ name: "From", value: "AGUNG ADI STORE <toko@gmail.com>" }] } };
+    const bounce = { id: "m2", labelIds: ["INBOX"], payload: { headers: [{ name: "From", value: "Mail Delivery Subsystem <mailer-daemon@googlemail.com>" }] } };
+    expect(deliveryFromThread([own], "m1")).toBe("sent");
+    expect(deliveryFromThread([own, bounce], "m1")).toBe("bounced");
+    expect(deliveryFromThread([], "m1")).toBe("unknown");
+    expect(deliveryFromThread([{ id: "m1", labelIds: [] }], "m1")).toBe("unknown");
+  });
+
+  it("log server tidak memuat alamat email lengkap", () => {
+    expect(maskEmail("pembeli@contoh.com")).toBe("pe***@contoh.com");
   });
 });

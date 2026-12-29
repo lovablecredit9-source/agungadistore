@@ -7,7 +7,7 @@ import {
   buildOtpEmail, buildResetEmail, generateOtp, generateResetToken, hashOtp, hashResetToken, normalizeEmail, resolveAppBase,
   MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, OTP_MAX_ATTEMPTS, OTP_MAX_PER_HOUR, OTP_RESEND_SECONDS, OTP_TTL_SECONDS, RESET_TTL_SECONDS,
 } from "../_shared/auth-mail.ts";
-import { sendViaGmail } from "../_shared/security-mail.ts";
+import { confirmDeliveryLater, refreshDelivery, sendTrackedMail } from "../_shared/mail-delivery.ts";
 import { recordSecurityEvent, runInBackground } from "../_shared/security-events.ts";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 
@@ -27,6 +27,7 @@ const schemas = {
   reset_apply: z.object({ token: z.string().min(20).max(200), password: passwordSchema }),
   email_change_start: z.object({ newEmail: emailSchema }),
   email_change_verify: z.object({ newEmail: emailSchema, code: codeSchema }),
+  delivery_status: z.object({ email: emailSchema }),
 } as const;
 type Action = keyof typeof schemas;
 
@@ -91,13 +92,15 @@ Deno.serve(async (request) => {
       return json({ error: `Tunggu ${waitText(wait)} sebelum meminta kode baru.`, code: issued?.reason || "cooldown", retryAfter: wait }, 429);
     }
     const mail = buildOtpEmail(code);
-    const sent = await sendViaGmail(email, mail.subject, mail.text, mail.html);
+    const sent = await sendTrackedMail(admin, "otp", email, mail);
     if (!sent.sent) {
       await admin.from("email_otp_codes").delete().eq("id", issued.id);
       console.error(`[auth-email] OTP gagal dikirim: ${sent.reason}`);
       return json({ error: "Email kode verifikasi gagal dikirim. Coba lagi sebentar.", code: "mail_failed" }, 502);
     }
-    return json({ ok: true, cooldown: OTP_RESEND_SECONDS, expiresIn: OTP_TTL_SECONDS });
+    runInBackground(confirmDeliveryLater(admin, sent));
+    // "accepted" = Gmail menerima permintaan kirim. Bukan bukti pesan sudah ada di Inbox penerima.
+    return json({ ok: true, cooldown: OTP_RESEND_SECONDS, expiresIn: OTP_TTL_SECONDS, delivery: "accepted" });
   }
 
   async function checkOtp(email: string, purpose: string, code: string): Promise<{ ok: true; id: string } | { ok: false; res: Response }> {
@@ -158,12 +161,13 @@ Deno.serve(async (request) => {
       if (!issued?.ok) return json(generic); // masih dalam jeda: tautan sebelumnya tetap berlaku
       const link = `${resolveAppBase(request.headers.get("origin"))}/reset-password?token=${encodeURIComponent(token)}`;
       const mail = buildResetEmail(link);
-      const sent = await sendViaGmail(email, mail.subject, mail.text, mail.html);
+      const sent = await sendTrackedMail(admin, "reset", email, mail);
       if (!sent.sent) {
         await admin.from("email_reset_links").delete().eq("id", issued.id);
         console.error(`[auth-email] reset gagal dikirim: ${sent.reason}`);
         return json({ error: "Email reset sandi gagal dikirim. Coba lagi sebentar.", code: "mail_failed" }, 502);
       }
+      runInBackground(confirmDeliveryLater(admin, sent));
       const { data: wallet } = await admin.from("user_balances").select("id").eq("auth_user_id", user.id).maybeSingle();
       if (wallet) {
         runInBackground(recordSecurityEvent(admin, {
@@ -172,6 +176,17 @@ Deno.serve(async (request) => {
         }));
       }
       return json(generic);
+    }
+
+    // ===== Status pengiriman kode verifikasi terakhir ke sebuah email (dipakai layar "Cek email kamu") =====
+    // Hanya untuk email kode (OTP): status email reset tidak dibuka supaya tidak membocorkan email mana yang terdaftar.
+    if (action === "delivery_status") {
+      const email = normalizeEmail(input.email);
+      const since = new Date(Date.now() - 15 * 60000).toISOString();
+      const { data: row } = await admin.from("email_delivery_log").select("id, status, gmail_message_id, gmail_thread_id")
+        .eq("recipient", email).eq("kind", "otp").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (!row) return json({ status: "none" });
+      return json({ status: await refreshDelivery(admin, row) });
     }
 
     if (action === "reset_check") {

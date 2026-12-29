@@ -31,7 +31,7 @@ import { lovable } from "@/integrations/lovable/index";
 import ProfileSecurityTop from "@/components/security/ProfileSecurityTop";
 import AccountAvatar from "@/components/AccountAvatar";
 import { formatWib } from "@/components/security/loginHistoryFormat";
-import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, authEmail, MIN_PASSWORD_LENGTH } from "@/lib/authBridge";
+import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, authEmail, MIN_PASSWORD_LENGTH, watchEmailDelivery, type EmailDelivery } from "@/lib/authBridge";
 
 type FnData = { error?: string } | null | undefined;
 function fnErrorContext(error: unknown): Response | undefined {
@@ -191,6 +191,19 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [emailOtpSentTo, setEmailOtpSentTo] = useState<string | null>(null);
   const [emailOtp, setEmailOtp] = useState("");
+  // Status pengiriman email kode: "accepted" (diterima Gmail), "sent" (tercatat di Terkirim), "bounced" (alamat menolak).
+  const [mailDelivery, setMailDelivery] = useState<EmailDelivery | null>(null);
+  const [mailWatch, setMailWatch] = useState<{ email: string; kind: "signup" | "change"; n: number } | null>(null);
+  useEffect(() => {
+    if (!mailWatch) return;
+    return watchEmailDelivery(mailWatch.email, (st) => {
+      setMailDelivery(st);
+      if (st !== "bounced") return;
+      toast({ title: "Email tidak bisa dikirim ke alamat ini", description: `${mailWatch.email} menolak pesan atau tidak ditemukan. Periksa penulisan email.`, variant: "destructive" });
+      if (mailWatch.kind === "change") { setEmailOtpSentTo(null); setEmailOtp(""); }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mailWatch]);
   useEffect(() => {
     if (otpCooldown <= 0) return;
     const t = setTimeout(() => setOtpCooldown((n) => Math.max(0, n - 1)), 1000);
@@ -338,7 +351,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const r = await authEmail("signup_start", { email: targetEmail });
     if (r.ok) {
       setOtpCooldown(r.cooldown || 60); setOtpFails(0); setOtpInput("");
-      toast({ title: "Kode verifikasi dikirim", description: `Cek email ${targetEmail}. Kode berlaku 5 menit.` });
+      setMailDelivery("accepted"); setMailWatch((w) => ({ email: targetEmail, kind: "signup", n: (w?.n ?? 0) + 1 }));
+      toast({ title: "Kode sedang dikirim", description: `Tujuan: ${targetEmail}. Cek Kotak Masuk dan folder Spam. Kode berlaku 5 menit.` });
       return true;
     }
     if (r.retryAfter) setOtpCooldown(r.retryAfter);
@@ -449,7 +463,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const r = await authEmail("reset_request", { email: target });
     setLoading(false);
     if (!r.ok) { toast({ title: "Gagal mengirim tautan", description: r.message, variant: "destructive" }); return; }
-    toast({ title: "Permintaan diterima", description: "Jika email terdaftar, tautan reset sandi dikirim ke email tersebut. Tautan berlaku 30 menit." });
+    toast({ title: "Permintaan diterima", description: "Jika email terdaftar, tautan reset sandi dikirim ke email tersebut. Cek Kotak Masuk dan folder Spam. Tautan berlaku 30 menit." });
     setForgotOpen(false);
   }
 
@@ -1016,7 +1030,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           if (!r.ok && r.code !== "cooldown") { toast({ title: "Gagal mengirim kode", description: r.message, variant: "destructive" }); return; }
           setEmailOtpSentTo(target);
           setEmailOtp("");
-          toast({ title: r.ok ? "Kode dikirim ke email baru" : "Kode sebelumnya masih berlaku", description: r.ok ? `${target} • berlaku 5 menit` : r.message });
+          if (r.ok) setMailWatch((w) => ({ email: target, kind: "change", n: (w?.n ?? 0) + 1 }));
+          toast({ title: r.ok ? "Kode sedang dikirim ke email baru" : "Kode sebelumnya masih berlaku", description: r.ok ? `${target} • cek Kotak Masuk dan Spam • berlaku 5 menit` : r.message });
           return;
         }
         if (emailOtp.length !== 6) { setEditLoading(false); toast({ title: "Masukkan kode 6 digit dari email baru", variant: "destructive" }); return; }
@@ -1837,7 +1852,14 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary"><Mail className="h-6 w-6" /></div>
             <p className="text-base font-extrabold">Cek email kamu</p>
             <p className="text-sm text-muted-foreground">Kode verifikasi 6 digit dikirim ke <span className="break-all font-bold text-foreground">{verifyEmail}</span>. Masukkan kodenya untuk mengaktifkan akun.</p>
-            <p className="text-xs text-muted-foreground">Tidak ada email? Cek folder spam, atau kirim ulang kode.</p>
+            {mailDelivery === "bounced" ? (
+              <p className="rounded-xl border border-destructive/40 bg-destructive/10 p-2 text-xs font-semibold text-destructive" role="alert">Email tidak sampai: alamat ini menolak pesan atau tidak ditemukan. Kembali, lalu periksa penulisan email.</p>
+            ) : (
+              <p className="text-xs text-muted-foreground" data-testid="mail-delivery-status">
+                {mailDelivery === "sent" ? "Status: email sudah keluar dari Gmail toko. " : "Status: email sedang dikirim. "}
+                Belum ada di Kotak Masuk? Buka folder <span className="font-bold text-foreground">Spam</span>, lalu tekan "Bukan spam". Bisa juga kirim ulang kode.
+              </p>
+            )}
             <div className="space-y-2 rounded-xl border border-border bg-card/70 p-3 text-left">
               <label htmlFor="email-otp" className="text-xs font-semibold text-foreground">Kode verifikasi email</label>
               <Input id="email-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digit kode dari email" value={otpInput} onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))} className="text-center text-lg font-bold tracking-[0.3em]" />

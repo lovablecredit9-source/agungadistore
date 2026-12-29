@@ -218,6 +218,13 @@
       "when": 1798584230721,
       "tag": "0030_gmail_otp_and_email_reset_links",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798587440591,
+      "tag": "0031_email_delivery_log",
+      "breakpoints": true
     }
   ]
 }

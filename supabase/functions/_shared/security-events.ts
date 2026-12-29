@@ -1,5 +1,6 @@
 // Catat aktivitas keamanan akun + kirim pemberitahuan lewat Gmail (best-effort, tidak pernah menggagalkan aksi utama).
-import { buildSecurityEmail, formatWibTime, sendViaGmail, type SecurityEventType } from "./security-mail.ts";
+import { buildSecurityEmail, formatWibTime, type SecurityEventType } from "./security-mail.ts";
+import { confirmDeliveryLater, sendTrackedMail, type TrackedMail } from "./mail-delivery.ts";
 
 // Jenis yang bisa berulang cepat: kirim email paling banyak 1x per jendela ini.
 export const EMAIL_DEDUPE_MIN: Partial<Record<SecurityEventType, number>> = {
@@ -24,6 +25,7 @@ export type SecurityEventInput = {
 export async function recordSecurityEvent(admin: any, input: SecurityEventInput): Promise<{ emailed: boolean }> {
   const status = input.status ?? "BERHASIL";
   let emailed = false;
+  let tracked: TrackedMail | null = null;
   try {
     const dedupe = EMAIL_DEDUPE_MIN[input.event];
     let skipMail = input.notify === false || !input.email;
@@ -35,8 +37,8 @@ export async function recordSecurityEvent(admin: any, input: SecurityEventInput)
     }
     if (!skipMail && input.email) {
       const mail = buildSecurityEmail({ event: input.event, time: formatWibTime(), device: input.device || "Tidak diketahui", status, detail: input.detail });
-      const res = await sendViaGmail(input.email, mail.subject, mail.text, mail.html);
-      emailed = res.sent;
+      tracked = await sendTrackedMail(admin, "security", input.email, mail);
+      emailed = tracked.sent;
     }
     await admin.from("account_security_events").insert({
       user_balance_id: input.walletId,
@@ -49,6 +51,8 @@ export async function recordSecurityEvent(admin: any, input: SecurityEventInput)
   } catch (e) {
     console.error("[security-event]", (e as Error).message);
   }
+  // Pemanggil sudah menjalankan fungsi ini di latar belakang, jadi cek bounce boleh menunggu di sini.
+  if (tracked?.sent) await confirmDeliveryLater(admin, tracked);
   return { emailed };
 }
 

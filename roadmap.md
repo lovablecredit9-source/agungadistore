@@ -3,6 +3,9 @@
 - [x] 2FA wajib di semua jalur login (web, kode/barcode, token WA, bot WA, bot Telegram), kode cadangan di-hash & sekali pakai, batas 5 percobaan, ganti perangkat authenticator, sandi min. 8, riwayat aktivitas keamanan, email keamanan via Gmail.
 - [x] Email OTP 6 digit (5 menit) saat daftar, tautan reset sandi (30 menit, sekali pakai) dan kode ganti email dikirim lewat Gmail toko; diuji dengan email sungguhan (30 Des 2026).
 - [ ] Ganti email dengan kode Gmail belum diuji dengan akun yang sudah lolos 2FA; email pemberitahuan "sandi diubah" setelah reset belum diuji pada akun yang punya dompet.
+- [x] Bukti pengiriman email (30 Des 2026): semua email akun lewat satu jalur yang mencatat nomor pesan Gmail dan mendeteksi penolakan; OTP, reset sandi dan pemberitahuan 2FA terbukti sampai ke kotak masuk di luar Gmail toko.
+- [ ] Belum bisa dibuktikan dari sini: email masuk ke Inbox (bukan Spam) pada Gmail milik pengguna; owner perlu mencoba ulang dengan jayenkoy@gmail.com / bananacat292@gmail.com dan melihat folder Spam.
+- [ ] Akun login uji wmsuaxsf@guerrillamailblock.com masih ada di daftar pengguna (dompetnya sudah dihapus).
 - [ ] Tiga akun login uji (cmelodi659+aasuji1/2/3@gmail.com) masih ada di daftar pengguna; owner bisa menghapusnya.
 - [ ] Fungsi saldo lama yang masih mengenali akun dari ID perangkat (belum lewat pemeriksaan identitas bersama) belum memeriksa 2FA per permintaan; perlu dipindah bertahap.
 - [ ] Belum diuji dengan akun asli: login Google + 2FA, reset sandi lewat email, bot WA/Telegram dengan kode 2FA.

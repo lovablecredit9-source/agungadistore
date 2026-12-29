@@ -4271,6 +4271,43 @@ export type Database = {
         }
         Relationships: []
       }
+      email_delivery_log: {
+        Row: {
+          checked_at: string | null
+          created_at: string
+          gmail_message_id: string | null
+          gmail_thread_id: string | null
+          id: string
+          kind: string
+          reason: string | null
+          recipient: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          checked_at?: string | null
+          created_at?: string
+          gmail_message_id?: string | null
+          gmail_thread_id?: string | null
+          id?: string
+          kind: string
+          reason?: string | null
+          recipient: string
+          status: string
+        }
+        Update: {
+          checked_at?: string | null
+          created_at?: string
+          gmail_message_id?: string | null
+          gmail_thread_id?: string | null
+          id?: string
+          kind?: string
+          reason?: string | null
+          recipient?: string
+          status?: string
+        }
+        Relationships: []
+      }
       email_otp_codes: {
         Row: {
           attempts: number

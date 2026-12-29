@@ -96,11 +96,35 @@ ${rows.map(([k, v]) => `<tr><td style="padding:6px 0;color:#6b6480;width:110px">
 const b64 = (s: string) => btoa(Array.from(new TextEncoder().encode(s), (b) => String.fromCharCode(b)).join(""));
 const mimeHeader = (v: string) => (/^[\x00-\x7F]*$/.test(v) ? v : `=?UTF-8?B?${b64(v)}?=`);
 
-/** Pesan MIME base64url untuk Gmail API. Menolak alamat/subjek yang berisi CR/LF. */
-export function buildRawEmail(to: string, subject: string, text: string, html: string): string {
-  if (/[\r\n]/.test(to) || /[\r\n]/.test(subject)) throw new Error("Header email tidak valid");
+export const MAIL_FROM_NAME = "AGUNG ADI STORE";
+
+/** Quoted-printable (RFC 2045): isi tetap terbaca sebagai teks biasa, baris maksimal 76 karakter. */
+export function quotedPrintable(input: string): string {
+  const out: string[] = [];
+  for (const line of input.replace(/\r\n/g, "\n").split("\n")) {
+    const bytes = new TextEncoder().encode(line);
+    const tokens: string[] = [];
+    bytes.forEach((b, i) => {
+      const last = i === bytes.length - 1;
+      const plain = (b >= 33 && b <= 126 && b !== 61) || ((b === 32 || b === 9) && !last);
+      tokens.push(plain ? String.fromCharCode(b) : `=${b.toString(16).toUpperCase().padStart(2, "0")}`);
+    });
+    let cur = "";
+    for (const t of tokens) {
+      if (cur.length + t.length > 75) { out.push(cur + "="); cur = ""; }
+      cur += t;
+    }
+    out.push(cur);
+  }
+  return out.join("\r\n");
+}
+
+/** Pesan MIME base64url untuk Gmail API. Menolak alamat/subjek yang berisi CR/LF. `from` = alamat Gmail pengirim (opsional). */
+export function buildRawEmail(to: string, subject: string, text: string, html: string, from?: string): string {
+  if (/[\r\n]/.test(to) || /[\r\n]/.test(subject) || (from && /[\r\n<>"]/.test(from))) throw new Error("Header email tidak valid");
   const boundary = `aas-${crypto.randomUUID()}`;
   const mime = [
+    ...(from ? [`From: ${MAIL_FROM_NAME} <${from}>`] : []),
     `To: ${to}`,
     `Subject: ${mimeHeader(subject)}`,
     "MIME-Version: 1.0",
@@ -108,46 +132,104 @@ export function buildRawEmail(to: string, subject: string, text: string, html: s
     "",
     `--${boundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
+    "Content-Transfer-Encoding: quoted-printable",
     "",
-    b64(text).replace(/(.{76})/g, "$1\r\n"),
+    quotedPrintable(text),
+    "",
     `--${boundary}`,
     'Content-Type: text/html; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
+    "Content-Transfer-Encoding: quoted-printable",
     "",
-    b64(html).replace(/(.{76})/g, "$1\r\n"),
+    quotedPrintable(html),
+    "",
     `--${boundary}--`,
+    "",
   ].join("\r\n");
   return b64(mime).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export type MailResult = { sent: boolean; reason?: string };
+/** Alamat disamarkan untuk log server (alamat lengkap hanya ada di tabel email_delivery_log). */
+export function maskEmail(email: string): string {
+  const [name, domain] = String(email || "").split("@");
+  if (!name || !domain) return "***";
+  return `${name.slice(0, 2)}***@${domain}`;
+}
 
-/** Kirim lewat konektor Gmail. Tidak pernah melempar: kegagalan dicatat dan dikembalikan sebagai { sent:false }. */
+export type MailResult = { sent: boolean; reason?: string; messageId?: string; threadId?: string };
+export type GmailDelivery = "sent" | "bounced" | "unknown";
+
+const GMAIL_BASE = "https://connector-gateway.lovable.dev/google_mail/gmail/v1/users/me";
+const envGet = (k: string) => (typeof Deno !== "undefined" ? Deno?.env.get(k) : undefined) ?? "";
+
+async function gmailFetch(path: string, init: RequestInit, fetchImpl: typeof fetch, timeoutMs = 8000): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  return await fetchImpl(`${GMAIL_BASE}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${envGet("LOVABLE_API_KEY")}`, "X-Connection-Api-Key": envGet("GOOGLE_MAIL_API_KEY"), "Content-Type": "application/json", ...(init.headers || {}) },
+    signal: ctrl.signal,
+  }).finally(() => clearTimeout(timer));
+}
+
+let senderAddress: string | null = null;
+/** Alamat Gmail yang tersambung (dipakai untuk nama pengirim toko). Gagal = kosong, Gmail mengisi pengirim sendiri. */
+async function getSenderAddress(fetchImpl: typeof fetch): Promise<string> {
+  if (senderAddress) return senderAddress;
+  try {
+    const res = await gmailFetch("/profile", { method: "GET" }, fetchImpl, 5000);
+    if (res.ok) {
+      const addr = String((await res.json())?.emailAddress || "");
+      if (/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(addr)) senderAddress = addr;
+    } else await res.text().catch(() => "");
+  } catch { /* pakai pengirim bawaan Gmail */ }
+  return senderAddress || "";
+}
+
+/**
+ * Kirim lewat konektor Gmail. Tidak pernah melempar: kegagalan dicatat dan dikembalikan sebagai { sent:false }.
+ * sent:true berarti Gmail MENERIMA permintaan kirim (ada messageId), bukan bukti pesan masuk Inbox penerima.
+ */
 export async function sendViaGmail(to: string, subject: string, text: string, html: string, fetchImpl: typeof fetch = fetch): Promise<MailResult> {
-  const env = (k: string) => (typeof Deno !== "undefined" ? Deno?.env.get(k) : undefined) ?? "";
-  const lovableKey = env("LOVABLE_API_KEY");
-  const gmailKey = env("GOOGLE_MAIL_API_KEY");
-  if (!lovableKey || !gmailKey) return { sent: false, reason: "gmail_not_configured" };
+  if (!envGet("LOVABLE_API_KEY") || !envGet("GOOGLE_MAIL_API_KEY")) return { sent: false, reason: "gmail_not_configured" };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { sent: false, reason: "invalid_recipient" };
   try {
-    const raw = buildRawEmail(to, subject, text, html);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
-    const res = await fetchImpl("https://connector-gateway.lovable.dev/google_mail/gmail/v1/users/me/messages/send", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": gmailKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ raw }),
-      signal: ctrl.signal,
-    }).finally(() => clearTimeout(timer));
+    const raw = buildRawEmail(to, subject, text, html, await getSenderAddress(fetchImpl));
+    const res = await gmailFetch("/messages/send", { method: "POST", body: JSON.stringify({ raw }) }, fetchImpl);
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      console.error(`[security-mail] Gmail gagal [${res.status}]: ${body.slice(0, 300)}`);
+      console.error(`[mail] Gmail menolak [${res.status}] tujuan=${maskEmail(to)}: ${body.slice(0, 300)}`);
       return { sent: false, reason: `gmail_${res.status}` };
     }
-    return { sent: true };
+    const data = await res.json().catch(() => null);
+    if (!data?.id) {
+      console.error(`[mail] Gmail tidak memberi nomor pesan tujuan=${maskEmail(to)}`);
+      return { sent: false, reason: "gmail_no_message_id" };
+    }
+    console.log(`[mail] diterima Gmail tujuan=${maskEmail(to)} id=${data.id}`);
+    return { sent: true, messageId: String(data.id), threadId: String(data.threadId || data.id) };
   } catch (e) {
-    console.error("[security-mail] error:", (e as Error).message);
+    console.error(`[mail] error tujuan=${maskEmail(to)}:`, (e as Error).message);
     return { sent: false, reason: "gmail_error" };
   }
+}
+
+type ThreadMessage = { id?: string; labelIds?: string[]; payload?: { headers?: Array<{ name: string; value: string }> } };
+
+/** Baca status dari isi thread Gmail: pesan penolakan (mailer-daemon) selalu masuk ke thread pesan aslinya. */
+export function deliveryFromThread(messages: ThreadMessage[], messageId: string): GmailDelivery {
+  const from = (m: ThreadMessage) => (m.payload?.headers || []).find((h) => h.name.toLowerCase() === "from")?.value.toLowerCase() || "";
+  if (messages.some((m) => /mailer-daemon|postmaster/.test(from(m)))) return "bounced";
+  const own = messages.find((m) => m.id === messageId);
+  return own?.labelIds?.includes("SENT") ? "sent" : "unknown";
+}
+
+/** Periksa di Gmail: pesan tercatat di Terkirim, atau ada penolakan (bounce). Tidak pernah melempar. */
+export async function checkGmailDelivery(messageId: string, threadId: string, fetchImpl: typeof fetch = fetch): Promise<GmailDelivery> {
+  if (!envGet("LOVABLE_API_KEY") || !envGet("GOOGLE_MAIL_API_KEY")) return "unknown";
+  try {
+    const res = await gmailFetch(`/threads/${encodeURIComponent(threadId)}?format=metadata&metadataHeaders=From`, { method: "GET" }, fetchImpl);
+    if (!res.ok) { await res.text().catch(() => ""); return "unknown"; }
+    const data = await res.json().catch(() => null);
+    return deliveryFromThread(Array.isArray(data?.messages) ? data.messages : [], messageId);
+  } catch { return "unknown"; }
 }

@@ -142,7 +142,7 @@ export async function notifyPasswordChanged(detail?: string) {
   try { await supabase.functions.invoke("balance-auth", { body: { action: "security_notice_self", event: "password_changed", detail, deviceInfo: deviceInfo() } }); } catch { /* best-effort */ }
 }
 
-export type AuthEmailResult = { ok: boolean; message?: string; code?: string; retryAfter?: number; cooldown?: number; valid?: boolean; email?: string };
+export type AuthEmailResult = { ok: boolean; message?: string; code?: string; retryAfter?: number; cooldown?: number; valid?: boolean; email?: string; delivery?: string };
 
 /**
  * Email akun lewat Gmail toko (kode OTP verifikasi email, tautan reset sandi, ganti email).
@@ -158,6 +158,25 @@ export async function authEmail(action: string, body: Record<string, unknown> = 
   }
   if (error && !payload?.error) console.error(`[auth-email ${action}]`, error);
   return { ok: false, message: payload?.error || "Koneksi bermasalah. Coba lagi.", code: payload?.code, retryAfter: payload?.retryAfter };
+}
+
+export type EmailDelivery = "accepted" | "sent" | "bounced";
+
+/**
+ * Pantau nasib email kode yang baru dikirim: Gmail hanya bisa memberi tahu "tercatat di Terkirim" atau "ditolak (bounce)",
+ * tidak pernah "sudah masuk Inbox". Mengembalikan fungsi untuk berhenti memantau.
+ */
+export function watchEmailDelivery(email: string, onStatus: (s: EmailDelivery) => void, delaysMs: number[] = [9000, 25000, 60000]): () => void {
+  let stopped = false;
+  const timers = delaysMs.map((ms) => setTimeout(async () => {
+    if (stopped) return;
+    try {
+      const { data } = await supabase.functions.invoke("auth-email", { body: { action: "delivery_status", email } });
+      const st = data?.status;
+      if (!stopped && (st === "accepted" || st === "sent" || st === "bounced")) onStatus(st);
+    } catch { /* status tidak diketahui: tampilan tidak berubah */ }
+  }, ms));
+  return () => { stopped = true; timers.forEach(clearTimeout); };
 }
 
 export const MIN_PASSWORD_LENGTH = 8;
