@@ -4,7 +4,7 @@
 
 declare const Deno: { env: { get(k: string): string | undefined } } | undefined;
 
-export const SECURITY_SUBJECT = "🛡️ Pemberitahuan Keamanan Akun – AGUNG ADI STORE";
+export const SECURITY_SUBJECT = "Pemberitahuan keamanan akun AGUNG ADI STORE";
 
 export type SecurityEventType =
   | "login_new_device"
@@ -35,7 +35,19 @@ export type SecurityMailInput = {
   detail?: string;
 };
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * Versi HTML dari email teks biasa: tanpa warna, gambar, tabel, atau tombol — hanya baris teks dan tautan.
+ * Email akun sengaja dibuat sepolos pesan yang diketik manual: email bergaya promosi dari Gmail toko tidak sampai ke kotak masuk pembeli.
+ */
+export function plainHtml(text: string): string {
+  const body = text.split("\n").map((line) => {
+    const safe = esc(line).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`);
+    return `<div>${safe || "<br>"}</div>`;
+  }).join("");
+  return `<div dir="ltr">${body}</div>`;
+}
 
 export function formatWibTime(d: Date = new Date()): string {
   return new Intl.DateTimeFormat("id-ID", {
@@ -45,52 +57,24 @@ export function formatWibTime(d: Date = new Date()): string {
 
 export function buildSecurityEmail(i: SecurityMailInput): { subject: string; text: string; html: string } {
   const label = SECURITY_EVENT_LABEL[i.event];
-  const lines = [
-    "💜 HALO, PENGGUNA AGUNG ADI STORE!",
+  const text = [
+    "Halo,",
     "",
-    "Kami ingin memberitahukan bahwa terdapat aktivitas keamanan pada akun AGUNG ADI STORE kamu.",
+    "Ada aktivitas keamanan pada akun AGUNG ADI STORE kamu.",
     "",
-    "📋 DETAIL AKTIVITAS:",
+    `Aktivitas: ${label}`,
+    `Waktu: ${i.time}`,
+    `Perangkat: ${i.device || "Tidak diketahui"}`,
+    `Status: ${i.status}`,
+    ...(i.detail ? [`Keterangan: ${i.detail}`] : []),
     "",
-    `- Aktivitas: ${label}`,
-    `- Waktu: ${i.time}`,
-    `- Perangkat: ${i.device || "Tidak diketahui"}`,
-    `- Status: ${i.status}`,
-    ...(i.detail ? [`- Keterangan: ${i.detail}`] : []),
+    "Kalau ini kamu, tidak perlu melakukan apa-apa.",
+    "Kalau bukan kamu, segera amankan akun lewat halaman keamanan resmi AGUNG ADI STORE.",
     "",
-    "Jika aktivitas tersebut dilakukan oleh kamu, tidak diperlukan tindakan tambahan.",
-    "",
-    "Jika bukan kamu, segera amankan akun melalui halaman keamanan resmi AGUNG ADI STORE.",
-    "",
-    "🔒 Jangan membagikan OTP, password, Secret Key, maupun Recovery Code.",
-    "",
-    "Terima kasih.",
-    "",
-    "💜 AGUNG ADI STORE",
+    "AGUNG ADI STORE",
     "Your Account, Your Security, Our Priority.",
-  ];
-  const text = lines.join("\n");
-  const rows: Array<[string, string]> = [
-    ["Aktivitas", label], ["Waktu", i.time], ["Perangkat", i.device || "Tidak diketahui"], ["Status", i.status],
-    ...(i.detail ? [["Keterangan", i.detail] as [string, string]] : []),
-  ];
-  const html = `<!doctype html><html><body style="margin:0;background:#f6f3fb;font-family:Arial,Helvetica,sans-serif;color:#1f1b2e">
-<div style="max-width:520px;margin:0 auto;padding:24px 16px">
-<div style="background:#ffffff;border-radius:16px;padding:24px;border:1px solid #e6def5">
-<p style="font-size:18px;font-weight:700;margin:0 0 12px">💜 HALO, PENGGUNA AGUNG ADI STORE!</p>
-<p style="margin:0 0 16px;line-height:1.5">Kami ingin memberitahukan bahwa terdapat aktivitas keamanan pada akun AGUNG ADI STORE kamu.</p>
-<p style="font-weight:700;margin:0 0 8px">📋 DETAIL AKTIVITAS:</p>
-<table style="width:100%;border-collapse:collapse;margin-bottom:16px">
-${rows.map(([k, v]) => `<tr><td style="padding:6px 0;color:#6b6480;width:110px">${esc(k)}</td><td style="padding:6px 0;font-weight:600">${esc(v)}</td></tr>`).join("\n")}
-</table>
-<p style="line-height:1.5;margin:0 0 8px">Jika aktivitas tersebut dilakukan oleh kamu, tidak diperlukan tindakan tambahan.</p>
-<p style="line-height:1.5;margin:0 0 16px">Jika bukan kamu, segera amankan akun melalui halaman keamanan resmi AGUNG ADI STORE.</p>
-<p style="background:#fff4e5;border-radius:10px;padding:10px 12px;margin:0 0 16px;line-height:1.5">🔒 Jangan membagikan OTP, password, Secret Key, maupun Recovery Code.</p>
-<p style="margin:0 0 16px">Terima kasih.</p>
-<p style="margin:0;font-weight:700">💜 AGUNG ADI STORE</p>
-<p style="margin:0;color:#6b6480">Your Account, Your Security, Our Priority.</p>
-</div></div></body></html>`;
-  return { subject: SECURITY_SUBJECT, text, html };
+  ].join("\n");
+  return { subject: `${SECURITY_SUBJECT}: ${label}`, text, html: plainHtml(text) };
 }
 
 const b64 = (s: string) => btoa(Array.from(new TextEncoder().encode(s), (b) => String.fromCharCode(b)).join(""));
