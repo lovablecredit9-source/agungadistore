@@ -208,6 +208,13 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     setCaptchaToken(null); setCaptchaReset((n) => n + 1);
     return t;
   }
+  // Login Google punya tantangan sendiri: token form login tidak pernah dipakai untuk Google.
+  const [googleChallenge, setGoogleChallenge] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleCapReset, setGoogleCapReset] = useState(0);
+  const captchaBox = captchaOn && captcha?.siteKey
+    ? <TurnstileWidget siteKey={captcha.siteKey} onToken={setCaptchaToken} resetSignal={captchaReset} action="form" />
+    : null;
   const [twoFaStatus, setTwoFaStatus] = useState<{ enabled: boolean; backupCount: number } | null>(null);
   const [twoFaCode, setTwoFaCode] = useState("");
   const [twoFaBusy, setTwoFaBusy] = useState(false);
@@ -510,7 +517,24 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     }
   }
 
-  async function handleGoogle() {
+  // Google: bila Verifikasi Keamanan aktif, tantangan khusus Google harus lolos di server dulu, baru diarahkan ke Google.
+  function handleGoogle() {
+    if (captchaOn) { setGoogleChallenge(true); return; }
+    void startGoogle();
+  }
+  async function handleGoogleToken(token: string | null) {
+    if (!token || googleBusy) return;
+    setGoogleBusy(true);
+    const { data, error } = await supabase.functions.invoke("balance-auth", { body: { action: "captcha_check", captchaToken: token, flow: "google" } });
+    if (error || data?.error || !data?.success) {
+      setGoogleBusy(false); setGoogleCapReset((n) => n + 1);
+      toast({ title: "Verifikasi Keamanan", description: (await readServerError(error, data)) || "Verifikasi gagal. Ulangi verifikasinya.", variant: "destructive" });
+      return;
+    }
+    await startGoogle();
+    setGoogleBusy(false); setGoogleChallenge(false);
+  }
+  async function startGoogle() {
     // Tombol Google menampilkan pernyataan persetujuan S&K; persetujuannya dicatat server setelah login berhasil.
     try { sessionStorage.setItem(TERMS_GOOGLE_FLAG, TERMS_VERSION); } catch { /* mode privat */ }
     markWalletAuthPending();
@@ -1141,13 +1165,13 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     setTwoFaCode("");
   }
 
-  // Nonaktifkan 2FA: kode Gmail + kode authenticator/kode cadangan + konfirmasi akhir (semuanya diperiksa server).
+  // Nonaktifkan 2FA: cukup kode Gmail + konfirmasi akhir (diperiksa server; sesi harus sudah lolos 2FA saat login).
   async function handleDisable2fa() {
     if (!currentUser) return;
-    if (!/^(\d{6}|\d{8})$/.test(twoFaCode)) { toast({ title: "Masukkan 6 digit kode authenticator atau 8 digit kode cadangan", variant: "destructive" }); return; }
+    if (!/^\d{6}$/.test(twoFaEmailOtp)) { toast({ title: "Masukkan 6 digit kode dari Gmail", variant: "destructive" }); return; }
     setTwoFaBusy(true);
     const { data, error } = await supabase.functions.invoke("balance-auth", {
-      body: { action: "disable_2fa", visitorId: currentUser.visitor_id, totpCode: twoFaCode, emailOtp: twoFaEmailOtp, confirm: true },
+      body: { action: "disable_2fa", visitorId: currentUser.visitor_id, emailOtp: twoFaEmailOtp, confirm: true },
     });
     setTwoFaBusy(false);
     if (error || data?.error) { toast({ title: (await readServerError(error, data)) || "2FA belum dinonaktifkan", variant: "destructive" }); return; }
@@ -1659,15 +1683,16 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
 
                       {twoFaAction === "disable" && (
                         <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-                          <p className="text-[11px] leading-relaxed text-foreground">Menonaktifkan 2FA butuh dua bukti: kode Gmail di bawah, dan kode authenticator atau kode cadangan di kolom atas.</p>
+                          <p className="text-[11px] leading-relaxed text-foreground">Cukup kode Gmail. Tekan Kirim Kode, lalu masukkan 6 digit yang masuk ke Gmail kamu. Kode berlaku 5 menit dan hanya sekali pakai.</p>
                           <SecurityOtpField visitorId={currentUser.visitor_id} purpose="2fa_disable" value={twoFaEmailOtp} onChange={setTwoFaEmailOtp} />
                           <label className="flex items-start gap-2 text-[11px] text-foreground">
                             <input type="checkbox" className="mt-0.5" checked={twoFaDisableSure} onChange={(e) => setTwoFaDisableSure(e.target.checked)} />
                             Konfirmasi akhir: saya mengerti setelah ini akun hanya dilindungi kata sandi.
                           </label>
-                          <Button size="sm" variant="destructive" className="w-full text-xs" onClick={handleDisable2fa} disabled={twoFaBusy || !twoFaDisableSure || twoFaEmailOtp.length !== 6 || (twoFaCode.length !== 6 && twoFaCode.length !== 8)}>
+                          <Button size="sm" variant="destructive" className="w-full text-xs" onClick={handleDisable2fa} disabled={twoFaBusy || !twoFaDisableSure || twoFaEmailOtp.length !== 6}>
                             {twoFaBusy ? "Memeriksa..." : "Ya, Nonaktifkan 2FA"}
                           </Button>
+                          <Button size="sm" variant="ghost" className="w-full text-xs" onClick={() => { setTwoFaAction(null); setTwoFaEmailOtp(""); setTwoFaDisableSure(false); }} disabled={twoFaBusy}>Batal, 2FA tetap aktif</Button>
                         </div>
                       )}
 
@@ -1805,10 +1830,6 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           </p>
         </div>
 
-        {captchaOn && captcha?.siteKey && (
-          <TurnstileWidget siteKey={captcha.siteKey} onToken={setCaptchaToken} resetSignal={captchaReset} />
-        )}
-
         {verifyEmail && (
           <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-4 text-center animate-fade-in" role="status">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary"><Mail className="h-6 w-6" /></div>
@@ -1832,6 +1853,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
               {otpFails >= 5 && <p className="text-xs text-destructive" role="alert">Terlalu banyak kode salah. Kirim ulang untuk mendapat kode baru.</p>}
               <p className="text-[11px] text-muted-foreground">Kode berlaku 5 menit, hanya sekali pakai, dan maksimal 5 kali salah. Jangan bagikan kode ini ke siapa pun.</p>
             </div>
+            {captchaBox}
             <div className="grid gap-2 sm:grid-cols-2">
               <Button variant="outline" className="h-11 rounded-2xl" onClick={handleResendVerify} disabled={loading || otpCooldown > 0}>{otpCooldown > 0 ? `Kirim ulang (${otpCooldown} dtk)` : loading ? "Mengirim..." : "Kirim ulang kode"}</Button>
               <Button variant="ghost" className="h-11 rounded-2xl" onClick={() => { setVerifyEmail(null); setMode("login"); }}>Kembali ke login</Button>
@@ -1867,23 +1889,11 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input id="forgot-email" className="h-12 rounded-2xl pl-9" type="email" autoComplete="email" placeholder="nama@email.com" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} />
                 </div>
+                {captchaBox}
                 <Button className="h-12 w-full rounded-2xl font-bold" onClick={handleForgot} disabled={loading}>{loading ? "Mengirim..." : "Kirim Link Pemulihan"}</Button>
               </>
             )}
             <Button variant="ghost" className="h-11 w-full rounded-2xl gap-1.5" onClick={() => { setForgotOpen(false); setForgotSent(false); }}><ArrowLeft className="h-4 w-4" /> Kembali ke Login</Button>
-          </div>
-        )}
-
-        {!verifyEmail && !forgotOpen && (
-          <div className="space-y-3">
-            <Button type="button" variant="outline" className="h-12 w-full gap-2 rounded-2xl font-bold" onClick={handleGoogle} disabled={loading}>
-              <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.7V6.6h-4a12 12 0 0 0 0 10.8l4-3z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.6l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
-              {mode === "register" ? "Daftar dengan Google" : "Lanjutkan dengan Google"}
-            </Button>
-            <p className="text-center text-[11px] leading-snug text-muted-foreground">
-              Dengan melanjutkan dengan Google, kamu menyetujui <Link to="/syarat-ketentuan" target="_blank" rel="noopener" className="font-semibold text-primary underline-offset-2 hover:underline">Syarat dan Ketentuan</Link> AGUNG ADI STORE.
-            </p>
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground"><span className="h-px flex-1 bg-border" /> atau pakai email <span className="h-px flex-1 bg-border" /></div>
           </div>
         )}
 
@@ -1938,6 +1948,23 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
               })}
             </div>
             </>)}
+          </div>
+        )}
+
+        {!verifyEmail && !forgotOpen && (
+          <div className="space-y-3">
+            <Button type="button" variant="outline" className="h-11 w-full gap-2 rounded-2xl text-sm font-bold" onClick={handleGoogle} disabled={loading || googleBusy}>
+              <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.7V6.6h-4a12 12 0 0 0 0 10.8l4-3z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.6l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
+              {mode === "register" ? "Daftar dengan Google" : "Lanjutkan dengan Google"}
+            </Button>
+            {googleChallenge && captchaOn && captcha?.siteKey && (
+              <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3 animate-fade-in" data-testid="google-challenge">
+                <p className="text-[11px] leading-snug text-muted-foreground">Selesaikan verifikasi ini, lalu kamu langsung diarahkan ke Google.</p>
+                <TurnstileWidget siteKey={captcha.siteKey} onToken={handleGoogleToken} resetSignal={googleCapReset} action="google" />
+                <button type="button" className="min-h-8 w-full text-xs font-bold text-muted-foreground hover:text-foreground" onClick={() => setGoogleChallenge(false)} disabled={googleBusy}>{googleBusy ? "Membuka Google..." : "Batal"}</button>
+              </div>
+            )}
+            <div className="flex items-center gap-2 text-[11px] text-muted-foreground"><span className="h-px flex-1 bg-border" /> atau pakai email <span className="h-px flex-1 bg-border" /></div>
           </div>
         )}
 
@@ -2057,6 +2084,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                     <Input className="pl-9" placeholder="Konfirmasi sandi" autoComplete="new-password" type={showPassword ? "text" : "password"} value={regConfirm} onChange={(e) => setRegConfirm(e.target.value)} aria-invalid={!!regConfirm && regConfirm !== password} />
                   </div>
                   {!!regConfirm && regConfirm !== password && <p className="text-[11px] font-semibold text-destructive" role="alert">Konfirmasi sandi belum sama.</p>}
+                  {!verifyEmail && !forgotOpen && captchaBox}
                   <label className="flex items-start gap-2 text-xs text-muted-foreground">
                     <input type="checkbox" checked={regAgree} onChange={(e) => setRegAgree(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]" />
                     <span>{TERMS_CONSENT_TEXT} <Link to="/syarat-ketentuan" target="_blank" rel="noopener" className="font-bold text-primary underline-offset-2 hover:underline">Baca Syarat dan Ketentuan</Link></span>
@@ -2065,12 +2093,13 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
               )}
 
               {mode === "login" && (
-                <div className="space-y-2">
+                <div className="!mt-1 space-y-3">
                   <div className="flex justify-end">
                     <button type="button" className="min-h-8 text-xs font-bold text-primary hover:underline" onClick={() => { setForgotOpen(true); setForgotSent(false); setForgotEmail(loginId.includes("@") ? loginId : ""); }}>
                       Lupa sandi?
                     </button>
                   </div>
+                  {!verifyEmail && !forgotOpen && captchaBox}
                 </div>
               )}
 
@@ -2086,9 +2115,10 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 )}
               </Button>
               {mode === "login" && (
-                <div className="rounded-2xl border border-primary/15 bg-primary/5 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-                  <p className="font-bold text-foreground">🔐 Akun Terlindungi</p>
-                  <p>🛡️ Verifikasi tambahan hanya diminta jika 2FA sudah diaktifkan.</p>
+                <div className="space-y-1 rounded-2xl border border-primary/15 bg-primary/5 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="font-extrabold tracking-wide text-foreground">🛡️ KEAMANAN AKUN</p>
+                  <p>🔐 Akun kamu dilengkapi perlindungan keamanan berlapis.</p>
+                  <p>✨ Rekomendasi: Aktifkan Verifikasi Dua Langkah setelah login untuk perlindungan tambahan.</p>
                 </div>
               )}
             </>
@@ -2113,6 +2143,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                   maxLength={64}
                 />
               </div>
+              {!verifyEmail && !forgotOpen && captchaBox}
               <Button className="w-full gap-1 bg-gradient-to-r from-pink-500 to-rose-500 font-bold" onClick={() => handleLoginWithCode()} disabled={loading}>
                 <LogIn className="w-4 h-4" /> {loading ? "Memproses..." : "Masuk dengan Kode"}
               </Button>
@@ -2154,6 +2185,9 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 </button>
               </p>
             )}
+            <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+              Dengan masuk, mendaftar, atau melanjutkan dengan Google, kamu menyetujui <Link to="/syarat-ketentuan" target="_blank" rel="noopener" className="font-semibold text-primary underline-offset-2 hover:underline">Syarat dan Ketentuan</Link> AGUNG ADI STORE.
+            </p>
           </div>
         </div>
 

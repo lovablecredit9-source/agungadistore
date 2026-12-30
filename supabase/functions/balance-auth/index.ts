@@ -500,6 +500,13 @@ Deno.serve(async (request) => {
       return Response.json({ success: true, ...captchaConfig(), termsVersion: TERMS_VERSION }, { headers: corsHeaders });
     }
 
+    // Tantangan tersendiri sebelum diarahkan ke Google: token diperiksa di sini dan hangus, tidak berlaku untuk form login.
+    if (action === "captcha_check") {
+      const gate = await captchaGate(request, payload);
+      if (gate) return gate;
+      return Response.json({ success: true }, { headers: corsHeaders });
+    }
+
     // Login email + sandi lewat server, supaya token Turnstile diperiksa SEBELUM sandi dicoba.
     if (action === "password_login") {
       const gate = await captchaGate(request, payload);
@@ -1026,7 +1033,8 @@ Deno.serve(async (request) => {
 
     // === 2FA MANAGEMENT (pemilik dibuktikan server: sesi login -> wallet; visitor_id hanya untuk wallet lama) ===
     if (["get_2fa_status", "start_2fa_setup", "confirm_2fa_setup", "regen_backup_codes", "view_2fa_barcode", "disable_2fa", "rotate_2fa_start", "rotate_2fa_confirm"].includes(action)) {
-      const who = await resolveWalletIdentity(request, admin, payload.visitorId, { requireMfa: false });
+      // Menonaktifkan 2FA hanya dengan kode Gmail, jadi sesi loginnya sendiri harus sudah lolos 2FA.
+      const who = await resolveWalletIdentity(request, admin, payload.visitorId, { requireMfa: action === "disable_2fa" });
       if (!who.ok) return Response.json({ error: who.error, code: who.code }, { status: who.status, headers: corsHeaders });
       const claimedVid = typeof payload.visitorId === "string" ? payload.visitorId.trim() : "";
       if (claimedVid && claimedVid !== who.visitorId) {
@@ -1088,21 +1096,19 @@ Deno.serve(async (request) => {
       }
 
       if (action === "disable_2fa") {
-        // Nonaktifkan 2FA: kode authenticator / kode cadangan + kode Gmail + konfirmasi akhir. Tidak bisa hanya menekan tombol.
+        // Nonaktifkan 2FA: sesi login yang sudah lolos 2FA + kode Gmail sekali pakai (5 menit, maks. 5 salah, terikat akun & tindakan) + konfirmasi akhir.
+        // Keputusan owner 30 Des 2026: kode authenticator tidak diminta lagi di langkah ini.
         if (!u.totp_enabled) return Response.json({ error: "2FA belum aktif" }, { status: 400, headers: corsHeaders });
         if (payload.confirm !== true) return Response.json({ error: "Konfirmasi penonaktifan diperlukan.", code: "confirm_required" }, { status: 400, headers: corsHeaders });
-        if (!normalizeMfaCode(payload.totpCode)) return Response.json({ error: "Masukkan kode authenticator atau kode cadangan." }, { status: 400, headers: corsHeaders });
         if (!/^\d{6}$/.test(String(payload.emailOtp ?? "").trim())) return Response.json({ error: "Masukkan kode 6 digit yang dikirim ke Gmail kamu.", code: "otp_format" }, { status: 400, headers: corsHeaders });
         const denied = await emailOtpGate("2fa_disable");
         if (denied) return denied;
-        const v = await verifyMfa(admin, u, payload.totpCode);
-        if (!v.ok) { await restoreOtp(); return await mfaDenied(admin, u, v, request, payload); }
         await admin.from("user_balances").update({ totp_enabled: false, totp_secret: null, totp_pending_secret: null, totp_backup_codes: [] }).eq("id", u.id);
         if (who.via === "auth") {
           const { data: au } = await admin.auth.getUser(bearerOf(request)).catch(() => ({ data: null }));
           if (au?.user) await admin.from("wallet_mfa_sessions").delete().eq("auth_user_id", au.user.id);
         }
-        runInBackground(recordSecurityEvent(admin, { ...ev, event: "2fa_disabled", detail: "Verifikasi 2 Langkah dinonaktifkan setelah kode Gmail dan kode authenticator diverifikasi." }));
+        runInBackground(recordSecurityEvent(admin, { ...ev, event: "2fa_disabled", detail: "Verifikasi 2 Langkah dinonaktifkan setelah kode Gmail diverifikasi." }));
         return Response.json({ success: true, enabled: false }, { headers: corsHeaders });
       }
 

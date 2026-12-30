@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { RefreshCw, ShieldCheck } from "lucide-react";
 import { loadCaptchaConfig, type CaptchaConfig } from "@/lib/accountSecurity";
 
 type TurnstileApi = {
@@ -18,7 +18,7 @@ function loadScript(): Promise<void> {
       const s = document.createElement("script");
       s.src = SCRIPT_SRC; s.async = true; s.defer = true;
       s.onload = () => resolve();
-      s.onerror = () => { scriptPromise = null; reject(new Error("turnstile_script")); };
+      s.onerror = () => { scriptPromise = null; s.remove(); reject(new Error("turnstile_script")); };
       document.head.appendChild(s);
     });
   }
@@ -32,30 +32,41 @@ export function useCaptchaConfig(): CaptchaConfig | null {
   return cfg;
 }
 
-type Props = { siteKey: string; onToken: (token: string | null) => void; /** Naikkan angka ini untuk meminta token baru (token hanya sah sekali). */ resetSignal?: number };
+type Props = {
+  siteKey: string;
+  onToken: (token: string | null) => void;
+  /** Naikkan angka ini untuk meminta token baru (token hanya sah sekali). */
+  resetSignal?: number;
+  /** Nama tindakan yang ikut dicatat Cloudflare (mis. "login", "google"). */
+  action?: string;
+};
 
 /** Widget resmi Cloudflare Turnstile (mode managed). Token diperiksa di server; layar ini tidak memutuskan apa pun. */
-export default function TurnstileWidget({ siteKey, onToken, resetSignal = 0 }: Props) {
+export default function TurnstileWidget({ siteKey, onToken, resetSignal = 0, action }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
   const cb = useRef(onToken);
   cb.current = onToken;
   const [status, setStatus] = useState<"loading" | "ready" | "ok" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    setStatus("loading");
     loadScript().then(() => {
       if (!alive || !box.current || !window.turnstile) return;
       widgetId.current = window.turnstile.render(box.current, {
-        sitekey: siteKey, theme: "auto", appearance: "always", language: "id",
+        sitekey: siteKey, theme: "auto", appearance: "always", language: "id", size: "flexible",
+        ...(action ? { action } : {}),
         callback: (t: string) => { setStatus("ok"); cb.current(t); },
         "expired-callback": () => { setStatus("ready"); cb.current(null); },
-        "error-callback": () => { setStatus("error"); cb.current(null); },
+        "timeout-callback": () => { setStatus("ready"); cb.current(null); },
+        "error-callback": () => { setStatus("error"); cb.current(null); return true; },
       });
       setStatus("ready");
     }).catch(() => { if (alive) setStatus("error"); });
     return () => { alive = false; if (widgetId.current && window.turnstile) { try { window.turnstile.remove(widgetId.current); } catch { /* sudah dilepas */ } } widgetId.current = null; };
-  }, [siteKey]);
+  }, [siteKey, action, attempt]);
 
   useEffect(() => {
     if (!resetSignal || !widgetId.current || !window.turnstile) return;
@@ -64,13 +75,19 @@ export default function TurnstileWidget({ siteKey, onToken, resetSignal = 0 }: P
   }, [resetSignal]);
 
   return (
-    <section aria-label="Verifikasi Keamanan" className="rounded-2xl border border-border bg-secondary/40 p-3">
-      <p className="flex items-center gap-1.5 text-xs font-bold text-foreground"><ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Verifikasi Keamanan</p>
-      <p className="mt-0.5 text-[11px] text-muted-foreground">Pastikan kamu manusia untuk melanjutkan.</p>
-      <div ref={box} className="mt-2 flex min-h-[65px] justify-center overflow-hidden" />
-      <p className={`mt-1 text-center text-[11px] font-semibold ${status === "ok" ? "text-success" : status === "error" ? "text-destructive" : "text-muted-foreground"}`} role="status">
-        {status === "ok" ? "Verifikasi berhasil ✓" : status === "error" ? "Verifikasi gagal dimuat. Periksa koneksi lalu muat ulang halaman." : status === "loading" ? "Memuat verifikasi..." : "Selesaikan verifikasi di atas."}
-      </p>
+    <section aria-label="Verifikasi Keamanan" className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[11px] font-bold text-foreground"><ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden /> Verifikasi Keamanan</p>
+        <p className={`text-[11px] font-semibold ${status === "ok" ? "text-success" : status === "error" ? "text-destructive" : "text-muted-foreground"}`} role="status">
+          {status === "ok" ? "Berhasil ✓" : status === "error" ? "Gagal dimuat" : status === "loading" ? "Memuat..." : "Belum selesai"}
+        </p>
+      </div>
+      <div ref={box} className="flex min-h-[65px] w-full justify-center overflow-hidden rounded-xl" />
+      {status === "error" && (
+        <button type="button" onClick={() => { cb.current(null); setAttempt((n) => n + 1); }} className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-border text-xs font-bold text-primary hover:bg-muted">
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Coba verifikasi lagi
+        </button>
+      )}
     </section>
   );
 }

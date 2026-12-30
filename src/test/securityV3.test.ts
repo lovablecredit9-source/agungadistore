@@ -179,6 +179,19 @@ describe("jalur lama tanpa verifikasi sudah ditutup", () => {
     for (const purpose of ["2fa_enable", "2fa_rotate", "2fa_disable"]) expect(auth).toContain(`emailOtpGate("${purpose}")`);
     expect(auth).toMatch(/payload\.confirm !== true[\s\S]{0,120}confirm_required/);
   });
+  it("2FA: penonaktifan cukup kode Gmail, tetapi hanya dari sesi yang sudah lolos 2FA", () => {
+    const start = auth.indexOf('if (action === "disable_2fa") {');
+    const block = auth.slice(start, auth.indexOf("// Aksi berikut butuh 2FA aktif", start));
+    expect(block).toContain('emailOtpGate("2fa_disable")');
+    expect(block).toContain("confirm_required");
+    expect(block).not.toContain("verifyMfa(");
+    expect(block).not.toContain("totpCode");
+    expect(auth).toContain('requireMfa: action === "disable_2fa"');
+  });
+  it("Login Google: tantangan tersendiri diperiksa server sebelum diarahkan", () => {
+    expect(auth).toContain('if (action === "captcha_check")');
+  });
+
   it("PIN disimpan lewat set_account_pin (bcrypt), tidak ada penulisan pin_hash langsung", () => {
     for (const name of ["balance-auth", "manage-pin", "public-api", "telegram-webhook", "account-security"]) {
       expect(fn(name)).not.toMatch(/pin_hash:\s*(hash|hh|pinHash)\b/);
