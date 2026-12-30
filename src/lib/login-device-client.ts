@@ -1,5 +1,6 @@
 // Client-reported device details sent with each login. The server re-parses and sanitizes them
 // (supabase/functions/_shared/login-device.ts) and takes the IP from request headers, never from here.
+import { getDeviceToken } from "@/lib/deviceToken";
 
 export type LoginDeviceDetails = {
   ua: string;
@@ -9,6 +10,7 @@ export type LoginDeviceDetails = {
   browserName?: string;
   browserVersion?: string;
   networkType?: string;
+  deviceToken?: string;
 };
 
 type UAData = {
@@ -27,7 +29,8 @@ function pickBrand(list: Array<{ brand?: string; version?: string }> = []) {
 export function loginDeviceDetails(): LoginDeviceDetails {
   const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
   const base = cached ?? { ua: navigator.userAgent };
-  return { ...base, ua: navigator.userAgent.slice(0, 400), networkType: conn?.type || undefined };
+  // deviceToken: token perangkat dari server (lihat src/lib/deviceToken.ts), dipakai server untuk mengenali perangkat ini.
+  return { ...base, ua: navigator.userAgent.slice(0, 400), networkType: conn?.type || undefined, deviceToken: getDeviceToken() };
 }
 
 /** Prime high-entropy Client Hints (model, Android version, full browser version). Safe to call often. */

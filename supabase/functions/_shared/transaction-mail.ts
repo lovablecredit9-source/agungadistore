@@ -7,15 +7,19 @@ export type TxEvent =
   | "deposit_created" | "deposit_proof" | "deposit_approved" | "deposit_rejected" | "deposit_cancelled" | "deposit_expired"
   | "purchase" | "balance_added" | "refund"
   | "order_created" | "order_processing" | "order_shipped" | "order_completed" | "order_cancelled" | "order_refunded"
+  | "account_status"
+  | "seller_order_new" | "seller_order_completed" | "seller_order_cancelled"
   | "admin_deposit_new" | "admin_deposit_proof" | "admin_deposit_closed" | "admin_purchase" | "admin_refund" | "admin_order_new" | "admin_order_issue";
 
 export type TxPayload = {
   ref?: string | null; amount?: number | string | null; method?: string | null; type?: string | null;
   description?: string | null; product?: string | null; variant?: string | null; qty?: number | null;
   store?: string | null; status?: string | null; reason?: string | null; username?: string | null; at?: string | null;
+  duration?: string | null; note?: string | null; action?: string | null;
+  currency?: string | null; signed?: number | string | null;
 };
 
-export const TX_TAGLINE = "Belanja Digital Mudah, Cepat, dan Aman.";
+export const TX_TAGLINE = "Terpercaya • Aman • Mudah";
 export const SUPPORT_WA = "085769302532";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -32,6 +36,32 @@ export function isMembershipPurchase(p: TxPayload): boolean {
   return /member|premium|langganan|subscription|\bpass\b|sewa bot|slot akun/i.test(`${p.type ?? ""} ${p.description ?? ""}`);
 }
 
+export const ACCOUNT_STATUS_SUBJECT = "⚠️ Pemberitahuan Status Akun – AGUNG ADI STORE";
+
+/** Judul email pembelian mengikuti jenis produknya (dari jenis + keterangan transaksi). Urutan = prioritas. */
+const PURCHASE_CATEGORIES: Array<[RegExp, string, string, string]> = [
+  [/fire.?pass/i, "🔥 Fire Pass Berhasil Diaktifkan", "Fire Pass aktif", "Fire Pass"],
+  [/server.?luck/i, "🍀 Server Luck Berhasil Diaktifkan", "Server Luck aktif", "Server Luck"],
+  [/lucky.?draw/i, "🎟️ Lucky Draw – Pembelian Berhasil", "Pembelian Lucky Draw berhasil", "Lucky Draw"],
+  [/voucher/i, "🎟️ Voucher Berhasil Diaktifkan", "Voucher aktif", "Voucher"],
+  [/luck.?royale|lucky.?royale|royale|jam hoki|\bspin\b|luck_buy/i, "🎮 Lucky Royale – Pembelian Berhasil", "Pembelian Lucky Royale berhasil", "Lucky Royale"],
+  [/anon/i, "🎭 Anon Chat Premium Berhasil Diaktifkan", "Fitur Anon Chat aktif", "Anon Chat"],
+  [/apk/i, "📱 APK Premium Berhasil Diaktifkan", "APK Premium aktif", "APK Premium"],
+  [/sewa bot|bot_rental|bot telegram|\bbot\b/i, "🤖 Sewa Bot Berhasil", "Sewa bot berhasil", "Sewa Bot"],
+  [/storage|penyimpanan/i, "☁️ Storage Berhasil Diaktifkan", "Storage aktif", "Storage"],
+  [/streak/i, "🔥 Streak Berhasil Dibeli", "Pembelian Streak berhasil", "Streak"],
+  [/gem|💎/i, "💎 Gem Berhasil Dibeli", "Pembelian Gem berhasil", "Gem"],
+  [/kredit|credit/i, "💎 Kredit Berhasil Ditambahkan", "Kredit ditambahkan", "Kredit Game"],
+  [/bundle|bundel/i, "🎁 Bundle Berhasil Diaktifkan", "Bundle aktif", "Bundle"],
+];
+
+export function purchaseCategory(p: TxPayload): { subject: string; heading: string; kind: string } {
+  const hay = `${p.type ?? ""} ${p.description ?? ""}`;
+  for (const [re, subject, heading, kind] of PURCHASE_CATEGORIES) if (re.test(hay)) return { subject, heading, kind };
+  if (isMembershipPurchase(p)) return { subject: "👑 Membership Berhasil Diaktifkan", heading: "Membership / langganan aktif", kind: "Membership / Langganan" };
+  return { subject: "🛒 Pembelian Berhasil", heading: "Pembelian berhasil", kind: "Pembelian dengan saldo" };
+}
+
 type Spec = { subject: string; heading: string; intro: string; status: string; kind: string; tone: "ok" | "wait" | "bad" };
 
 export function txSpec(event: TxEvent, p: TxPayload): Spec | null {
@@ -44,9 +74,11 @@ export function txSpec(event: TxEvent, p: TxPayload): Spec | null {
     case "deposit_rejected": return S("❌ Deposit Ditolak", "Deposit ditolak", "Deposit kamu ditolak, sehingga saldo tidak bertambah.", "Ditolak", "Deposit / Top Up", "bad");
     case "deposit_cancelled": return S("❌ Deposit Dibatalkan", "Deposit dibatalkan", "Deposit ini dibatalkan, sehingga saldo tidak bertambah.", "Dibatalkan", "Deposit / Top Up", "bad");
     case "deposit_expired": return S("⌛ Deposit Kedaluwarsa", "Deposit kedaluwarsa", "Batas waktu pembayaran habis, sehingga deposit ini tidak diproses.", "Kedaluwarsa", "Deposit / Top Up", "bad");
-    case "purchase": return isMembershipPurchase(p)
-      ? S("👑 Membership Berhasil Diaktifkan", "Membership / langganan aktif", "Pembayaran dengan saldo berhasil dan layanan kamu sudah aktif.", "Berhasil", "Membership / Langganan", "ok")
-      : S("🛒 Pembelian Berhasil", "Pembelian berhasil", "Pembayaran dengan saldo berhasil dan sudah tercatat.", "Berhasil", "Pembelian dengan saldo", "ok");
+    case "purchase": {
+      const c = purchaseCategory(p);
+      return S(c.subject, c.heading, "Pembayaran dengan saldo berhasil dan sudah tercatat di akun kamu.", "Berhasil", c.kind, "ok");
+    }
+    case "account_status": return { subject: ACCOUNT_STATUS_SUBJECT, heading: "Perubahan status akun", intro: "Kami ingin memberitahukan bahwa terdapat perubahan status pada akun kamu.", status: clean(p.status) || "Status akun berubah", kind: "Status akun", tone: /dibuka kembali|diaktifkan kembali/i.test(String(p.status)) ? "ok" : "bad" };
     case "balance_added": return S("💰 Saldo Berhasil Ditambahkan", "Saldo ditambahkan", "Saldo akun kamu ditambahkan oleh admin.", "Berhasil", "Penambahan saldo", "ok");
     case "refund": return S("↩️ Refund Berhasil", "Refund masuk ke saldo", "Dana dikembalikan ke saldo akun kamu.", "Dana dikembalikan", "Refund", "ok");
     case "order_created": return S("🛒 Pesanan Dibuat", "Pesanan dibuat", "Pembayaran berhasil dan pesanan kamu sudah diteruskan ke penjual.", "Dibayar", "Pesanan produk", "ok");
@@ -55,6 +87,9 @@ export function txSpec(event: TxEvent, p: TxPayload): Spec | null {
     case "order_completed": return S("✅ Pesanan Selesai", "Pesanan selesai", "Pesanan kamu sudah selesai. Terima kasih sudah berbelanja.", "Selesai", "Pesanan produk", "ok");
     case "order_cancelled": return S("❌ Pesanan Dibatalkan", "Pesanan dibatalkan", "Pesanan ini dibatalkan.", "Dibatalkan", "Pesanan produk", "bad");
     case "order_refunded": return S("↩️ Pesanan Di-refund", "Pesanan di-refund", "Dana pesanan ini dikembalikan ke saldo kamu.", "Refund", "Pesanan produk", "ok");
+    case "seller_order_new": return S("🛍️ Pesanan Baru di Toko Kamu", "Ada pesanan baru di toko kamu", "Pembeli sudah membayar. Segera proses pesanan ini dari menu toko kamu.", "Dibayar pembeli", "Pesanan toko (seller)", "ok");
+    case "seller_order_completed": return S("✅ Pesanan Toko Selesai", "Pesanan toko selesai", "Pesanan ini sudah selesai. Pendapatan mengikuti aturan pencairan toko.", "Selesai", "Pesanan toko (seller)", "ok");
+    case "seller_order_cancelled": return S("❌ Pesanan Toko Dibatalkan", "Pesanan toko dibatalkan", "Pesanan ini dibatalkan atau dananya dikembalikan ke pembeli.", clean(p.status) || "Dibatalkan", "Pesanan toko (seller)", "bad");
     case "admin_deposit_new": return S("🔔 Deposit Baru", "Ada deposit baru", "Ada permintaan deposit baru yang menunggu pembayaran.", "Menunggu pembayaran", "Deposit", "wait");
     case "admin_deposit_proof": return S("🔔 Deposit Perlu Diperiksa", "Bukti pembayaran masuk", "Pengguna mengirim bukti pembayaran. Periksa lalu setujui atau tolak di panel admin.", "Perlu diperiksa", "Deposit", "wait");
     case "admin_deposit_closed": return S("🔔 Deposit Ditutup", "Deposit dibatalkan / ditolak", "Sebuah deposit ditutup tanpa penambahan saldo.", clean(p.status) || "Ditutup", "Deposit", "bad");
@@ -68,17 +103,69 @@ export function txSpec(event: TxEvent, p: TxPayload): Spec | null {
 
 export function isAdminEvent(event: string): boolean { return event.startsWith("admin_"); }
 
+type Tone = "ok" | "wait" | "bad";
+type Layout = { subject: string; name: string; heading: string; intro: string; status: string; tone: Tone; rows: [string, string][]; detailUrl?: string; extraHtml?: string; extraText?: string[] };
+
+/** Satu kerangka HTML untuk semua email transaksi, ringkasan aktivitas dan status akun. */
+function render(l: Layout): { subject: string; text: string; html: string } {
+  const help = `Butuh bantuan? Hubungi WhatsApp ${SUPPORT_WA}.`;
+  const text = [
+    `Halo, ${l.name}!`, "", l.heading.toUpperCase(), l.intro, "",
+    ...l.rows.map(([k, v]) => `${k}: ${v}`), "", ...(l.extraText ?? []), "",
+    l.detailUrl ? `Lihat detail: ${l.detailUrl}` : "", help, "",
+    "AGUNG ADI STORE", TX_TAGLINE,
+  ].filter((x, i, a) => !(x === "" && a[i - 1] === "")).join("\n");
+  const tone = { ok: ["#ecfdf5", "#047857"], wait: ["#fff7e6", "#92580a"], bad: ["#fef2f2", "#b91c1c"] }[l.tone];
+  const tr = l.rows.map(([k, v]) => `<tr><td style="padding:8px 0;font-size:13px;color:#7a7391;vertical-align:top;width:42%">${esc(k)}</td><td style="padding:8px 0;font-size:13px;font-weight:700;color:#1f1b2e;word-break:break-word">${esc(v)}</td></tr>`).join("");
+  const button = l.detailUrl ? `<p style="margin:0 0 18px;text-align:center"><a href="${esc(l.detailUrl)}" style="display:inline-block;background:#4f46e5;background-image:linear-gradient(135deg,#2563eb,#7c3aed);color:#ffffff;text-decoration:none;font-weight:800;padding:12px 26px;border-radius:12px">Lihat Detail</a></p>` : "";
+  const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(l.subject)}</title></head>
+<body style="margin:0;padding:0;background:#eef2ff;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#1f1b2e">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2ff"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dcd9f7">
+<tr><td style="background:#4338ca;background-image:linear-gradient(135deg,#1d4ed8,#6d28d9 55%,#c026d3);padding:26px 24px;text-align:center">
+<p style="margin:0;font-size:22px;font-weight:800;letter-spacing:1.5px;color:#ffffff">💜 AGUNG ADI STORE</p>
+<p style="margin:6px 0 0;font-size:13px;color:#e0e7ff">${esc(TX_TAGLINE)}</p></td></tr>
+<tr><td style="padding:24px 24px 8px">
+<p style="margin:0 0 6px;font-size:14px;color:#4a4560">Halo, <b>${esc(l.name)}</b>!</p>
+<p style="margin:0 0 8px;font-size:19px;font-weight:800;color:#1f1b2e">${esc(l.heading)}</p>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#4a4560">${esc(l.intro)}</p>
+<p style="margin:0 0 16px"><span style="display:inline-block;background:${tone[0]};color:${tone[1]};font-weight:800;font-size:13px;padding:7px 14px;border-radius:999px">${esc(l.status)}</span></p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8f8ff;border:1px solid #e4e4fb;border-radius:14px;margin:0 0 18px"><tr><td style="padding:8px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${tr}</table></td></tr></table>
+${l.extraHtml ?? ""}${button}
+<p style="margin:0 0 14px;font-size:12px;line-height:1.6;color:#7a7391">${esc(help)}</p>
+</td></tr>
+<tr><td style="padding:16px 24px 24px;text-align:center;border-top:1px solid #ececfb">
+<p style="margin:0;font-weight:800;color:#4338ca">💜 AGUNG ADI STORE</p>
+<p style="margin:4px 0 0;font-size:12px;color:#7a7391">${esc(TX_TAGLINE)}</p>
+<p style="margin:10px 0 0;font-size:11px;color:#a39cb8">Email ini dikirim otomatis. Mohon tidak membalas email ini.</p>
+</td></tr></table></td></tr></table></body></html>`;
+  return { subject: l.subject, text, html };
+}
+
 export function buildTransactionEmail(event: TxEvent, p: TxPayload, opts: { name?: string | null; detailUrl?: string } = {}): { subject: string; text: string; html: string } | null {
   const spec = txSpec(event, p);
   if (!spec) return null;
   const admin = isAdminEvent(event);
   const name = clean(opts.name, 40) || (admin ? "Admin" : "Pelanggan");
-  const product = clean(p.product || p.description) || "-";
   const when = formatWibTime(p.at ? new Date(p.at) : new Date());
+  if (event === "account_status") {
+    const rows: [string, string][] = [
+      ["Status", spec.status], ["Alasan", clean(p.reason, 240) || "-"], ["Waktu", when],
+      ...(p.duration ? [["Durasi", clean(p.duration, 80)] as [string, string]] : []),
+      ["Keterangan", clean(p.note, 240) || "-"],
+    ];
+    const appeal = "Jika kamu merasa tindakan ini tidak tepat, silakan menghubungi admin melalui saluran bantuan resmi untuk mengajukan banding.";
+    return render({
+      subject: spec.subject, name, heading: spec.heading, intro: spec.intro, status: spec.status, tone: spec.tone, rows, detailUrl: opts.detailUrl,
+      extraText: [appeal], extraHtml: `<p style="margin:0 0 16px;font-size:13px;line-height:1.6;color:#4a4560">${esc(appeal)}</p>`,
+    });
+  }
+  const product = clean(p.product || p.description) || "-";
   const rows: [string, string][] = [
     ["Jenis transaksi", spec.kind],
     ["Nomor referensi", clean(p.ref, 60) || "-"],
     ["Produk / keterangan", product + (p.variant ? ` (${clean(p.variant, 60)})` : "") + (p.qty && Number(p.qty) > 1 ? ` × ${Number(p.qty)}` : "")],
+    ["Jumlah", String(p.qty && Number(p.qty) > 0 ? Number(p.qty) : 1)],
     ["Nominal", formatRupiah(p.amount)],
     ["Status", spec.status],
     ["Tanggal", when],
@@ -87,37 +174,69 @@ export function buildTransactionEmail(event: TxEvent, p: TxPayload, opts: { name
   if (p.store) rows.push(["Toko", clean(p.store, 60)]);
   if (admin && p.username) rows.push(["Pengguna", clean(p.username, 40)]);
   if (p.reason && /deposit_(rejected|cancelled|expired)|admin_deposit_closed/.test(event)) rows.push(["Alasan", clean(p.reason, 200)]);
+  return render({ subject: spec.subject, name, heading: spec.heading, intro: spec.intro, status: spec.status, tone: spec.tone, rows, detailUrl: opts.detailUrl });
+}
 
-  const help = `Butuh bantuan? Hubungi WhatsApp ${SUPPORT_WA}.`;
-  const text = [
-    `Halo, ${name}!`, "", spec.heading.toUpperCase(), spec.intro, "",
-    ...rows.map(([k, v]) => `${k}: ${v}`), "",
-    opts.detailUrl ? `Lihat detail: ${opts.detailUrl}` : "", help, "",
-    "AGUNG ADI STORE", TX_TAGLINE,
-  ].filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n");
+// ===== Ringkasan aktivitas Gem / Kredit / hadiah =====
+export type ActivityItem = { currency?: string | null; signed?: number | string | null; type?: string | null; description?: string | null; ref?: string | null; at?: string | null };
 
-  const tone = { ok: ["#ecfdf5", "#047857"], wait: ["#fff7e6", "#92580a"], bad: ["#fef2f2", "#b91c1c"] }[spec.tone];
-  const tr = rows.map(([k, v]) => `<tr><td style="padding:8px 0;font-size:13px;color:#7a7391;vertical-align:top;width:42%">${esc(k)}</td><td style="padding:8px 0;font-size:13px;font-weight:700;color:#1f1b2e;word-break:break-word">${esc(v)}</td></tr>`).join("");
-  const button = opts.detailUrl ? `<p style="margin:0 0 18px;text-align:center"><a href="${esc(opts.detailUrl)}" style="display:inline-block;background:#6d28d9;color:#ffffff;text-decoration:none;font-weight:800;padding:12px 26px;border-radius:12px">Lihat Detail</a></p>` : "";
-  const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(spec.subject)}</title></head>
-<body style="margin:0;padding:0;background:#f3effb;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#1f1b2e">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3effb"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e4dbf6">
-<tr><td style="background:#5b21b6;background-image:linear-gradient(135deg,#4c1d95,#7c3aed 55%,#c026d3);padding:26px 24px;text-align:center">
-<p style="margin:0;font-size:22px;font-weight:800;letter-spacing:1.5px;color:#ffffff">💜 AGUNG ADI STORE</p>
-<p style="margin:6px 0 0;font-size:13px;color:#eadcff">${esc(TX_TAGLINE)}</p></td></tr>
-<tr><td style="padding:24px 24px 8px">
-<p style="margin:0 0 6px;font-size:14px;color:#4a4560">Halo, <b>${esc(name)}</b>!</p>
-<p style="margin:0 0 8px;font-size:19px;font-weight:800;color:#1f1b2e">${esc(spec.heading)}</p>
-<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#4a4560">${esc(spec.intro)}</p>
-<p style="margin:0 0 16px"><span style="display:inline-block;background:${tone[0]};color:${tone[1]};font-weight:800;font-size:13px;padding:7px 14px;border-radius:999px">${esc(spec.status)}</span></p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf8ff;border:1px solid #ece4fb;border-radius:14px;margin:0 0 18px"><tr><td style="padding:8px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${tr}</table></td></tr></table>
-${button}
-<p style="margin:0 0 14px;font-size:12px;line-height:1.6;color:#7a7391">${esc(help)}</p>
-</td></tr>
-<tr><td style="padding:16px 24px 24px;text-align:center;border-top:1px solid #f0eaf9">
-<p style="margin:0;font-weight:800;color:#5b21b6">💜 AGUNG ADI STORE</p>
-<p style="margin:10px 0 0;font-size:11px;color:#a39cb8">Email ini dikirim otomatis. Mohon tidak membalas email ini.</p>
-</td></tr></table></td></tr></table></body></html>`;
-  return { subject: spec.subject, text, html };
+const ACTIVITY_FEATURES: Array<[RegExp, string, string]> = [
+  [/fire.?pass/i, "Fire Pass", "🔥"],
+  [/server.?luck|luck_buy/i, "Server Luck", "🍀"],
+  [/lucky.?draw/i, "Lucky Draw", "🎟️"],
+  [/voucher/i, "Voucher", "🎟️"],
+  [/royale|lucky wheel|\bspin\b|slot|mystery|box|mine/i, "Lucky Royale", "🎮"],
+  [/anon/i, "Anon Chat", "🎭"],
+  [/storage/i, "Storage", "☁️"],
+  [/streak|freeze|expansion|power-?up|flash/i, "Streak", "🔥"],
+  [/battle|pvp/i, "Battle", "⚔️"],
+  [/quest|reward|bonus|earn|leaderboard|gift|hadiah|jackpot|win/i, "Hadiah", "🎁"],
+];
+
+export function activityFeature(i: ActivityItem): { name: string; icon: string } {
+  const hay = `${i.type ?? ""} ${i.description ?? ""}`;
+  for (const [re, name, icon] of ACTIVITY_FEATURES) if (re.test(hay)) return { name, icon };
+  return { name: String(i.currency || "Akun"), icon: "🧾" };
+}
+
+export function formatActivityAmount(i: ActivityItem): string {
+  const n = Math.round(Number(i.signed));
+  if (!Number.isFinite(n)) return "-";
+  const abs = Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const unit = i.currency === "Saldo" ? `Rp ${abs}` : `${abs} ${clean(i.currency, 12) || ""}`.trim();
+  return `${n < 0 ? "−" : "+"}${unit}`;
+}
+
+export function activitySubject(items: ActivityItem[]): string {
+  if (items.length !== 1) return "🧾 Ringkasan Transaksi & Hadiah – AGUNG ADI STORE";
+  const it = items[0]; const f = activityFeature(it); const gain = Number(it.signed) > 0;
+  if (f.name === "Voucher") return "🎟️ Voucher Berhasil Diaktifkan – AGUNG ADI STORE";
+  if (gain && it.currency === "Kredit") return "💎 Kredit Berhasil Ditambahkan – AGUNG ADI STORE";
+  if (gain) return `🎁 Hadiah Berhasil Diterima – AGUNG ADI STORE`;
+  if (f.name === "Lucky Royale") return "🎮 Lucky Royale – Pembelian Berhasil";
+  return `${f.icon} ${f.name} – Transaksi Berhasil – AGUNG ADI STORE`;
+}
+
+/** Satu email untuk satu atau beberapa mutasi Gem/Kredit/hadiah milik SATU akun. Tidak pernah memuat isi chat. */
+export function buildActivityEmail(items: ActivityItem[], opts: { name?: string | null; detailUrl?: string } = {}): { subject: string; text: string; html: string } | null {
+  const list = items.filter((i) => Number.isFinite(Number(i.signed)) && Number(i.signed) !== 0).slice(0, 40);
+  if (!list.length) return null;
+  const name = clean(opts.name, 40) || "Pelanggan";
+  const line = (i: ActivityItem) => {
+    const f = activityFeature(i);
+    return { title: `${f.icon} ${f.name}`, desc: clean(i.description, 90) || clean(i.type, 40) || "-", amount: formatActivityAmount(i), when: formatWibTime(i.at ? new Date(i.at) : new Date()), gain: Number(i.signed) > 0 };
+  };
+  const lines = list.map(line);
+  const single = lines.length === 1;
+  const rows: [string, string][] = single
+    ? [["Jenis transaksi", lines[0].title], ["Nomor referensi", clean(list[0].ref, 60) || "-"], ["Produk / keterangan", lines[0].desc], ["Jumlah", lines[0].amount], ["Status", "Berhasil"], ["Tanggal", lines[0].when], ["Metode pembayaran", clean(list[0].currency, 20) || "-"]]
+    : [["Jumlah transaksi", String(lines.length)], ["Periode", `${lines[0].when} – ${lines[lines.length - 1].when}`], ["Status", "Semua tercatat berhasil"]];
+  const tableText = single ? [] : lines.map((l) => `• ${l.title} | ${l.desc} | ${l.amount} | ${l.when}`);
+  const tableHtml = single ? "" : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border:1px solid #e4e4fb;border-radius:14px">${lines.map((l, idx) => `<tr><td style="padding:10px 14px;${idx ? "border-top:1px solid #efeffb;" : ""}font-size:13px;color:#1f1b2e"><b>${esc(l.title)}</b><br><span style="color:#6b6480">${esc(l.desc)}</span><br><span style="font-size:11px;color:#a39cb8">${esc(l.when)}</span></td><td align="right" style="padding:10px 14px;${idx ? "border-top:1px solid #efeffb;" : ""}font-size:13px;font-weight:800;white-space:nowrap;color:${l.gain ? "#047857" : "#1f1b2e"}">${esc(l.amount)}</td></tr>`).join("")}</table>`;
+  return render({
+    subject: activitySubject(list), name,
+    heading: single ? (lines[0].gain ? "Hadiah / saldo masuk ke akun" : "Transaksi berhasil") : "Ringkasan transaksi & hadiah",
+    intro: single ? "Transaksi berikut sudah tercatat di akun kamu." : "Berikut transaksi dan hadiah terbaru yang sudah tercatat di akun kamu.",
+    status: "Berhasil", tone: "ok", rows, detailUrl: opts.detailUrl, extraText: tableText, extraHtml: tableHtml,
+  });
 }

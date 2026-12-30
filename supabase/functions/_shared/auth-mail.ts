@@ -77,7 +77,10 @@ function shell(title: string, tagline: string, inner: string): string {
 </table></td></tr></table></body></html>`;
 }
 
-export function buildOtpEmail(code: string): { subject: string; text: string; html: string } {
+/** purposeLabel diisi untuk kode keamanan akun yang sudah login (2FA, PIN, sandi, email). */
+export function buildOtpEmail(code: string, purposeLabel?: string): { subject: string; text: string; html: string } {
+  const greet = purposeLabel ? `Kami menerima permintaan: ${purposeLabel}.` : "Selamat datang di AGUNG ADI STORE!";
+  const boxTitle = purposeLabel ? "KODE VERIFIKASI KEAMANAN" : "KODE VERIFIKASI EMAIL";
   const benefits = [
     "Memastikan kepemilikan email.",
     "Melindungi akun dari akses tidak dikenal.",
@@ -87,11 +90,11 @@ export function buildOtpEmail(code: string): { subject: string; text: string; ht
   const text = [
     "💜 HALO, PENGGUNA AGUNG ADI STORE!",
     "",
-    "Selamat datang di AGUNG ADI STORE!",
+    greet,
     "",
     "Kami ingin memastikan keamanan akun, saldo, dan seluruh aktivitas transaksi kamu.",
     "",
-    "🔑 KODE VERIFIKASI EMAIL",
+    `🔑 ${boxTitle}`,
     "",
     code,
     "",
@@ -102,6 +105,7 @@ export function buildOtpEmail(code: string): { subject: string; text: string; ht
     ...benefits.map((b) => `- ${b}`),
     "",
     "⚠️ Jangan pernah membagikan kode OTP kepada siapa pun, termasuk pihak yang mengaku sebagai admin.",
+    ...(purposeLabel ? ["", "Jika kamu tidak meminta ini, abaikan email ini dan segera ganti kata sandi."] : []),
     "",
     "Terima kasih telah mempercayakan kebutuhan digitalmu kepada kami.",
     "",
@@ -110,10 +114,10 @@ export function buildOtpEmail(code: string): { subject: string; text: string; ht
   ].join("\n");
   const inner = `
 <p style="margin:0 0 6px;font-size:18px;font-weight:800">💜 HALO, PENGGUNA AGUNG ADI STORE!</p>
-<p style="margin:0 0 12px;line-height:1.6">Selamat datang di AGUNG ADI STORE!</p>
+<p style="margin:0 0 12px;line-height:1.6">${esc(greet)}</p>
 <p style="margin:0 0 18px;line-height:1.6;color:#4a4560">Kami ingin memastikan keamanan akun, saldo, dan seluruh aktivitas transaksi kamu.</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#faf7ff;border:2px dashed #a78bfa;border-radius:16px;padding:20px 12px;text-align:center">
-<p style="margin:0 0 10px;font-size:12px;font-weight:800;letter-spacing:1.5px;color:#6d28d9">🔑 KODE VERIFIKASI EMAIL</p>
+<p style="margin:0 0 10px;font-size:12px;font-weight:800;letter-spacing:1.5px;color:#6d28d9">🔑 ${boxTitle}</p>
 <p style="margin:0;font-size:36px;font-weight:800;letter-spacing:10px;color:#2e1065;font-family:'Courier New',Courier,monospace">${esc(code)}</p>
 <p style="margin:10px 0 0;font-size:13px;color:#6b6480">⏳ Kode berlaku selama 5 menit.</p>
 </td></tr></table>

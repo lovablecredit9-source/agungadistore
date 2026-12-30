@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ChevronRight, Clock, Globe, Loader2, MonitorSmartphone, RefreshCw, ShieldCheck, Smartphone, Wifi, X, Cpu, KeyRound } from "lucide-react";
+import { AlertCircle, ChevronRight, Clock, Globe, MapPin, Loader2, MonitorSmartphone, RefreshCw, ShieldCheck, Smartphone, Wifi, X, Cpu, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fetchLoginHistory, type ApiError } from "./securityApi";
-import { browserLabel, deviceLabel, formatWib, ipLabel, isLegacyRow, methodLabel, networkLabel, osLabel, type LoginHistoryRow } from "./loginHistoryFormat";
+import { browserLabel, deviceLabel, formatWib, ipLabel, isLegacyRow, locationLabel, methodLabel, networkLabel, osLabel, statusLabel, trustLabel, type LoginHistoryRow } from "./loginHistoryFormat";
 
 type Scope = "all" | "this" | "other";
 type Days = 7 | 30 | 90;
@@ -79,7 +79,13 @@ function DeviceCard({ row, onOpen }: { row: LoginHistoryRow; onOpen: () => void 
         <span className="flex items-center gap-1"><Wifi className="h-3 w-3 shrink-0" aria-hidden />{networkLabel(row)}</span>
       </div>
       <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3 w-3 shrink-0" aria-hidden />{formatWib(row.logged_in_at)}</p>
-      <p className="mt-1 text-[11px] font-semibold text-success">Login berhasil</p>
+      <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground"><MapPin className="h-3 w-3 shrink-0" aria-hidden /><span className="break-words">{locationLabel(row)}</span></p>
+      <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+        <span className="text-success">{statusLabel(row)}</span>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{methodLabel(row)}</span>
+        {row.is_new_device === true && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-primary">Perangkat baru</span>}
+        {row.is_new_device === false && <span className="rounded-full bg-success/10 px-2 py-0.5 text-success">Perangkat dikenal</span>}
+      </p>
     </button>
   );
 }
@@ -161,7 +167,7 @@ export default function LoginActivityPanel({ visitorId, onClose }: { visitorId: 
       </div>
 
       <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-        IP dicatat oleh server saat login. Jenis jaringan dan model perangkat dilaporkan browser, jadi hanya sebagai informasi.
+        IP dicatat oleh server saat login. Lokasi adalah perkiraan dari alamat IP (bukan GPS). Jenis jaringan dan model perangkat dilaporkan browser, jadi hanya sebagai informasi.
         Keluar dari satu perangkat tertentu belum tersedia; gunakan <strong>Logout Semua</strong> untuk mengeluarkan semua sesi.
       </p>
 
@@ -180,8 +186,10 @@ export default function LoginActivityPanel({ visitorId, onClose }: { visitorId: 
               <Row icon={Wifi} label="Jaringan (dilaporkan browser)" value={networkLabel(detail)} />
               <Row icon={Clock} label="Waktu login" value={formatWib(detail.logged_in_at)} />
               <Row icon={Clock} label="Aktivitas terakhir" value="Tidak tersedia" />
+              <Row icon={MapPin} label="Lokasi perkiraan (dari IP, bukan GPS)" value={locationLabel(detail)} />
               <Row icon={KeyRound} label="Metode login" value={methodLabel(detail)} />
-              <Row icon={ShieldCheck} label="Status login" value="Login berhasil" />
+              <Row icon={ShieldCheck} label="Status login" value={statusLabel(detail)} />
+              <Row icon={MonitorSmartphone} label="Perangkat terpercaya atau baru" value={trustLabel(detail)} />
               {isLegacyRow(detail) && <p className="pt-2 text-[11px] text-muted-foreground">Catatan lama: dicatat sebelum detail perangkat lengkap tersedia.</p>}
             </div>
           )}

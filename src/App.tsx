@@ -17,6 +17,7 @@ import LuckRoyaleNyawa from "./pages/LuckRoyaleNyawa.tsx";
 import DiamondRoyale from "./pages/DiamondRoyale.tsx";
 import LuckyRoyaleHub from "./pages/LuckyRoyaleHub.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
+import Terms from "./pages/Terms.tsx";
 
 const queryClient = new QueryClient();
 
@@ -33,6 +34,7 @@ const App = () => (
           <LevelUpOverlay />
           <Routes>
             <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/syarat-ketentuan" element={<Terms />} />
             <Route path="/" element={<Index />} />
             <Route path="/index" element={<Index />} />
             <Route path="/beranda" element={<Index />} />

@@ -11,6 +11,10 @@ export const SECURITY_EVENT_TITLES: Record<string, string> = {
   password_reset_requested: "Permintaan reset sandi",
   password_changed: "Sandi diubah",
   email_changed: "Email akun diganti",
+  email_change_requested: "Permintaan ganti email (masa tunggu 30 hari)",
+  email_change_cancelled: "Permintaan ganti email dibatalkan",
+  pin_changed: "PIN transaksi diganti",
+  first_login: "Login pertama setelah daftar",
   suspicious_activity: "Aktivitas mencurigakan",
 };
 

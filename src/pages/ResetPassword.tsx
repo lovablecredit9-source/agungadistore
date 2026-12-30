@@ -113,7 +113,7 @@ export default function ResetPassword() {
         {stage === "done" && (
           <div className="space-y-3 text-center">
             <CheckCircle2 className="mx-auto h-10 w-10 text-primary" />
-            <p className="text-sm">Sandi berhasil diganti. Silakan masuk ke Saldo. Kamu tetap perlu kode 2FA untuk membuka saldo.</p>
+            <p className="text-sm">Sandi berhasil diganti. Silakan masuk ke Saldo. Jika Verifikasi 2 Langkah aktif, kamu tetap diminta kodenya.</p>
             <Button className="h-11 w-full rounded-2xl" onClick={async () => { await supabase.auth.signOut({ scope: "local" }); navigate("/saldo"); }}>Ke halaman login</Button>
           </div>
         )}

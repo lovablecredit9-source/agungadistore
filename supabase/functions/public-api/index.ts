@@ -1,7 +1,9 @@
 import { verifyMfa, MFA_LOCK_MESSAGE } from "../_shared/mfa.ts";
+import { botLoginAlert } from "../_shared/login-alert.ts";
+import { recordSecurityEvent } from "../_shared/security-events.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { verifyAccountPin, accountPinVisitorId } from "../_shared/pin.ts";
+import { setAccountPin, verifyAccountPin, accountPinVisitorId } from "../_shared/pin.ts";
 import { handleWaAdmin } from "./wa-admin.ts";
 import { handleWaUser, sanitize } from "./wa-user.ts";
 
@@ -680,6 +682,14 @@ Deno.serve(async (req) => {
           if (!mv.ok) return new Response(JSON.stringify({ error: mv.locked || mv.justLocked ? MFA_LOCK_MESSAGE : "Kode 2FA / kode cadangan salah." }), { status: mv.locked || mv.justLocked ? 429 : 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         }
 
+        {
+          // Riwayat login + email "Aktivitas Login Baru" bila akun ini belum pernah login dari nomor WhatsApp ini.
+          const waFrom = String(body.wa_jid || body.from_phone || body.sender || "").replace(/\D/g, "");
+          const p = botLoginAlert(supabase, { visitorId: user.visitor_id, method: "whatsapp", deviceLabel: waFrom ? `Bot WhatsApp (${waFrom.slice(0, 4)}****${waFrom.slice(-3)})` : "Bot WhatsApp" });
+          // deno-lint-ignore no-explicit-any
+          const rt = (globalThis as any).EdgeRuntime;
+          if (rt?.waitUntil) rt.waitUntil(p); else await p;
+        }
         result = { id: user.id, visitor_id: user.visitor_id, username: user.username, phone: user.phone, email: user.email, balance: user.balance };
         break;
       }
@@ -1307,10 +1317,7 @@ Deno.serve(async (req) => {
           const vrr = await fetch(`${supabaseUrl}/functions/v1/manage-pin`, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceKey}` }, body: JSON.stringify({ action: "verify", visitorId: visitor_id, pin: old_pin }) });
           const vrd = await vrr.json();
           if (!vrd.valid) return new Response(JSON.stringify({ error: "PIN lama salah" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-          const enc = new TextEncoder();
-          const hb = await crypto.subtle.digest("SHA-256", enc.encode(new_pin));
-          const hh = Array.from(new Uint8Array(hb)).map(b => b.toString(16).padStart(2, "0")).join("");
-          await supabase.from("user_pins").update({ pin_hash: hh, updated_at: new Date().toISOString() }).eq("visitor_id", await accountPinVisitorId(supabase, visitor_id));
+          if (!/^\d{6}$/.test(String(new_pin)) || !(await setAccountPin(supabase, visitor_id, new_pin))) return new Response(JSON.stringify({ error: "PIN baru harus 6 digit angka" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
           result = { success: true, message: "PIN berhasil diubah" };
         } else if (reset_token && new_pin) {
           const rr = await fetch(`${supabaseUrl}/functions/v1/manage-pin`, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceKey}` }, body: JSON.stringify({ action: "reset", visitorId: visitor_id, resetToken: reset_token, newPin: new_pin }) });
@@ -1369,6 +1376,14 @@ Deno.serve(async (req) => {
           if (oh !== u.password_hash) return new Response(JSON.stringify({ error: "Password lama salah" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
           const nh = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc2.encode(new_password)))).map(b => b.toString(16).padStart(2, "0")).join("");
           await supabase.from("user_balances").update({ password_hash: nh }).eq("id", u.id);
+          {
+            // Pemberitahuan ke Gmail pemilik akun setiap kali sandi diganti lewat bot.
+            const { data: ow } = await supabase.from("user_balances").select("email").eq("id", u.id).maybeSingle();
+            const p = recordSecurityEvent(supabase, { walletId: u.id, email: ow?.email, event: "password_changed", device: "Bot WhatsApp", detail: "Sandi diganti lewat bot WhatsApp memakai sandi lama." });
+            // deno-lint-ignore no-explicit-any
+            const rt = (globalThis as any).EdgeRuntime;
+            if (rt?.waitUntil) rt.waitUntil(p); else await p;
+          }
           result = { success: true, message: "Password berhasil diubah" };
         } else if (reset_token && new_password) {
           const rr = await fetch(`${supabaseUrl}/functions/v1/balance-auth`, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceKey}` }, body: JSON.stringify({ action: "reset_password", visitorId: visitor_id, resetToken: reset_token, newPassword: new_password }) });
@@ -1386,7 +1401,8 @@ Deno.serve(async (req) => {
         const ups: any = {};
         if (username) ups.username = username;
         if (phone) ups.phone = phone;
-        if (email) ups.email = email;
+        // Email tidak bisa diganti lewat bot: wajib kode di email lama dan email baru (fungsi account-security).
+        if (email) return new Response(JSON.stringify({ error: "Ganti email hanya lewat aplikasi: Profil > Edit Profil > Email (perlu kode di email lama dan email baru)." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         if (Object.keys(ups).length === 0) return new Response(JSON.stringify({ error: "Nothing to update" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         if (username) { const { data: ex } = await supabase.from("user_balances").select("id").eq("username", username).neq("visitor_id", visitor_id).maybeSingle(); if (ex) return new Response(JSON.stringify({ error: "Username sudah digunakan" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }); }
         await supabase.from("user_balances").update(ups).eq("visitor_id", visitor_id);

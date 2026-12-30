@@ -1,6 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { verifyAccountPin, accountHasPin, accountPinVisitorId } from "../_shared/pin.ts";
+import { setAccountPin, verifyAccountPin, accountHasPin, accountPinVisitorId } from "../_shared/pin.ts";
 import { verifyMfa, MFA_LOCK_MESSAGE } from "../_shared/mfa.ts";
+import { botLoginAlert } from "../_shared/login-alert.ts";
+import { runInBackground } from "../_shared/security-events.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import {
   readForceJoinConfig, isConfigComplete, checkMember, checkMemberFollowMigration, evaluateAccess, isCacheFresh, isOwnerUser,
@@ -2407,6 +2409,8 @@ async function completeLogin(admin: any, chatId: string, visitorId: string, user
   const merged: any = { saved_accounts: nextSaved };
   if (curData.cart !== undefined) merged.cart = curData.cart;
   await admin.from("telegram_chats").update({ tg_visitor_id: visitorId, tg_state: "", tg_data: merged }).eq("chat_id", chatId);
+  // Riwayat login + email "Aktivitas Login Baru" bila akun ini belum pernah login dari chat Telegram ini.
+  runInBackground(botLoginAlert(admin, { visitorId, method: "telegram", deviceLabel: `Bot Telegram (chat ${String(chatId).slice(-4).padStart(8, "•")})` }));
 }
 
 async function removeSavedAccount(admin: any, chatId: string, visitorId: string) {
@@ -3075,14 +3079,7 @@ async function handleProfileStep(admin: any, token: string, chatId: string, stat
 
   if (state === "pin_confirm") {
     if (val !== data.pin) { await setState(admin, chatId, "pin_new", { setup: !!data.setup }); await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ PIN tidak cocok. Ketik <b>PIN baru</b> lagi (6 digit):", parse_mode: "HTML", reply_markup: CANCEL_KB }); return; }
-    const hash = await sha256Hex(val);
-    const pinVid = await accountPinVisitorId(admin, visitorId);
-    const { data: existing } = await admin.from("user_pins").select("id").eq("visitor_id", pinVid).maybeSingle();
-    if (existing) {
-      await admin.from("user_pins").update({ pin_hash: hash, updated_at: new Date().toISOString() }).eq("visitor_id", pinVid);
-    } else {
-      await admin.from("user_pins").insert({ visitor_id: pinVid, pin_hash: hash });
-    }
+    if (!(await setAccountPin(admin, visitorId, val))) { await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ PIN gagal disimpan. Coba lagi.", reply_markup: CANCEL_KB }); return; }
     await clearState(admin, chatId);
     await tgApi(token, "sendMessage", { chat_id: chatId, text: "✅ <b>PIN berhasil disimpan!</b>\n\nGunakan PIN ini untuk transaksi saldo.", parse_mode: "HTML", reply_markup: backKb([[{ text: "💰 Saldo", callback_data: "saldo" }]]) });
     return;

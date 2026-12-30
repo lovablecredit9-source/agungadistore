@@ -2918,7 +2918,6 @@ async function connectToWhatsApp(authChoice, attempt = 0) {
         "",
         "• !editprofil username [username_baru]",
         "• !editprofil hp [nomor_hp_baru]",
-        "• !editprofil email [email_baru]",
         "",
         "Contoh: !editprofil username agung_baru",
       ].join("\n"));
@@ -2936,7 +2935,7 @@ async function connectToWhatsApp(authChoice, attempt = 0) {
       const body = { visitor_id: session.visitor_id };
       if (field === "username") body.username = value;
       else if (field === "hp" || field === "phone") body.phone = value;
-      else if (field === "email") body.email = value;
+      else if (field === "email") return reply("🔐 Ganti email hanya lewat aplikasi: Profil > Edit Profil > Email. Perlu kode di email lama dan email baru.");
       else return reply("⚠️ Field tidak valid. Gunakan: username, hp, atau email");
       const res = await api("update_profile", "POST", body);
       if (res.error) return reply("❌ " + res.error);

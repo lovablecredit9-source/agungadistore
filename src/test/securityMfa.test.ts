@@ -356,7 +356,7 @@ describe("email transaksi", () => {
   it("pembelian membership memakai subjek membership, pembelian lain subjek pembelian", () => {
     expect(isMembershipPurchase({ type: "fire_pass_premium", description: "Fire Pass Premium Season 1" })).toBe(true);
     expect(buildTransactionEmail("purchase", { description: "Membership Toko 1 bulan", amount: 20000 })!.subject).toBe("👑 Membership Berhasil Diaktifkan – AGUNG ADI STORE");
-    expect(buildTransactionEmail("purchase", { description: "Beli Starter Gem: 100", amount: 3000 })!.subject).toBe("🛒 Pembelian Berhasil – AGUNG ADI STORE");
+    expect(buildTransactionEmail("purchase", { description: "Produk digital ABC", amount: 3000 })!.subject).toBe("🛒 Pembelian Berhasil – AGUNG ADI STORE");
   });
   it("isi dari pengguna tidak bisa menyisipkan HTML dan peristiwa tak dikenal ditolak", () => {
     const m = buildTransactionEmail("order_created", { product: "<script>x</script>", amount: 10 })!;

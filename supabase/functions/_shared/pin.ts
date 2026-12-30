@@ -33,3 +33,10 @@ export async function accountHasPin(admin: any, visitorId: string): Promise<bool
   const { data } = await admin.from("user_pins").select("id").in("visitor_id", ids).limit(1);
   return !!(data && data.length);
 }
+
+/** Simpan/ganti PIN akun (hash bcrypt dibuat di database). false = PIN tidak valid atau gagal disimpan. */
+export async function setAccountPin(admin: any, visitorId: string, pin: unknown): Promise<boolean> {
+  const { data, error } = await admin.rpc("set_account_pin", { p_visitor_id: String(visitorId || ""), p_pin: String(pin ?? "").trim() });
+  if (error) { console.error("set_account_pin error", error.message); return false; }
+  return data === true;
+}

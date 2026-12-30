@@ -232,6 +232,20 @@
       "when": 1798592945238,
       "tag": "0032_transaction_email_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798597147298,
+      "tag": "0033_security_v3",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798597726227,
+      "tag": "0034_txmail_seller_events",
+      "breakpoints": true
     }
   ]
 }

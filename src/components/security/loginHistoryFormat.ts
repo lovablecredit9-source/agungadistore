@@ -16,6 +16,9 @@ export type LoginHistoryRow = {
   browser_version?: string | null;
   network_type?: string | null;
   login_method?: string | null;
+  location?: string | null;
+  is_new_device?: boolean | null;
+  status?: string | null;
   is_this_device?: boolean;
 };
 
@@ -49,7 +52,7 @@ export function ipLabel(r: LoginHistoryRow): string {
   return r.ip_address || NA;
 }
 
-const METHOD: Record<string, string> = { password: "Sandi", auth: "Akun login (email/Google)", code: "Kode / barcode login", wa_token: "Token WhatsApp", register: "Pendaftaran akun" };
+const METHOD: Record<string, string> = { password: "Sandi", auth: "Email + sandi", google: "Google", code: "Kode / barcode login", wa_token: "Token WhatsApp", register: "Pendaftaran akun", telegram: "Bot Telegram", whatsapp: "Bot WhatsApp" };
 export function methodLabel(r: LoginHistoryRow): string {
   return (r.login_method && METHOD[r.login_method]) || "Metode tidak tercatat";
 }
@@ -68,4 +71,20 @@ export function formatWib(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return NA;
   return `${dateFmt.format(d)} • ${timeFmt.format(d).replace(".", ":")} WIB`;
+}
+
+/** Lokasi perkiraan dari alamat IP (bukan GPS). */
+export function locationLabel(r: LoginHistoryRow): string {
+  return r.location || NA;
+}
+
+/** null = dicatat sebelum penanda perangkat tersedia. */
+export function trustLabel(r: LoginHistoryRow): string {
+  if (r.is_new_device === true) return "Perangkat baru";
+  if (r.is_new_device === false) return "Perangkat dikenal";
+  return "Tidak tercatat";
+}
+
+export function statusLabel(r: LoginHistoryRow): string {
+  return !r.status || r.status === "success" ? "Login berhasil" : "Login gagal";
 }

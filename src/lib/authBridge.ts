@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { getDeviceSummary } from "@/lib/device-info";
 import { loginDeviceDetails } from "@/lib/login-device-client";
+import { rememberDeviceToken } from "@/lib/deviceToken";
 import { getVisitorId } from "@/lib/visitor-id";
 
 /** Marks that this browser's login session belongs to the wallet login (not the admin panel). */
@@ -76,6 +77,7 @@ export async function linkWallet(totpCode?: string): Promise<LinkResult> {
     return { ok: false, message: e.message || "Data akun belum berhasil dimuat. Coba lagi.", code: e.code };
   }
   if (data?.needTotp) return { ok: false, needTotp: true };
+  rememberDeviceToken(data);
   localStorage.setItem(WALLET_AUTH_FLAG, s.session.user.id);
   sessionStorage.removeItem(WALLET_AUTH_PENDING);
   return { ok: true, user: data.user };

@@ -110,6 +110,7 @@ import { Tabs as MembershipTabs, TabsList as MembershipTabsList, TabsTrigger as 
 import HomeBannerSlider from "@/components/HomeBannerSlider";
 import PlayfulHero3D from "@/components/PlayfulHero3D";
 
+import PinResetPanel from "@/components/security/PinResetPanel";
 import BalanceAuth from "@/components/BalanceAuth";
 import GameTab from "@/components/GameTab";
 import PlusTab from "@/components/PlusTab";
@@ -6352,7 +6353,7 @@ const Index = () => {
                   <ul className="list-disc list-inside space-y-0.5">
                     <li>PIN diperlukan untuk setiap transaksi pembelian</li>
                     <li>Bisa diubah kapan saja melalui pengaturan saldo</li>
-                    <li>Lupa PIN? Hubungi admin untuk reset</li>
+                    <li>Lupa PIN? Reset dengan kode yang dikirim ke Gmail kamu</li>
                   </ul>
                 </div>
               </div>
@@ -7157,7 +7158,7 @@ const Index = () => {
                   </div>
                   <div>
                     <p className="font-semibold text-foreground">Q: Lupa PIN, bagaimana reset?</p>
-                    <p>A: Klik "Lupa PIN" di halaman saldo - token reset 5 digit dikirim ke WhatsApp.</p>
+                    <p>A: Klik "Lupa PIN", minta kode 6 digit ke Gmail terdaftar, lalu buat PIN baru. Bisa juga memakai kode WhatsApp atau token dari admin.</p>
                   </div>
                   <div>
                     <p className="font-semibold text-foreground">Q: Kenapa lagu/musik tidak bisa diputar?</p>
@@ -7757,12 +7758,15 @@ const Index = () => {
       {/* Forgot PIN Modal */}
       {!banned && showForgotPin && (
         <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowForgotPin(false)}>
-          <div className="bg-card w-full max-w-sm rounded-2xl p-5 space-y-4 animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
+          <div className="bg-card w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl p-5 space-y-4 animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-lg">Reset PIN</h3>
-              <button onClick={() => setShowForgotPin(false)} className="w-8 h-8 rounded-full bg-muted flex items-center justify-center"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowForgotPin(false)} aria-label="Tutup" className="w-8 h-8 rounded-full bg-muted flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 text-xs text-destructive space-y-1">
+            {activeBalanceVisitorId && <PinResetPanel visitorId={activeBalanceVisitorId} onDone={() => setShowForgotPin(false)} />}
+            <details className="rounded-xl border border-border p-3 space-y-3">
+            <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Cara lain: token reset dari admin</summary>
+            <div className="mt-3 bg-destructive/10 border border-destructive/20 rounded-lg p-3 text-xs text-destructive space-y-1">
               <p className="font-bold">Cara reset PIN:</p>
               <ol className="list-decimal list-inside space-y-0.5">
                 <li>Hubungi admin via WhatsApp</li>
@@ -7779,6 +7783,7 @@ const Index = () => {
             <Button className="w-full gap-2" onClick={resetPinWithToken} disabled={!resetToken || newPinInput.length !== 6}>
               <Lock className="w-4 h-4" /> Reset PIN
             </Button>
+            </details>
           </div>
         </div>
       )}

@@ -9,7 +9,9 @@ import {
 } from "../_shared/auth-mail.ts";
 import { confirmDeliveryLater, refreshDelivery, sendTrackedMail } from "../_shared/mail-delivery.ts";
 import { recordSecurityEvent, runInBackground } from "../_shared/security-events.ts";
-import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
+import { requireCaptcha } from "../_shared/turnstile.ts";
+import { serverIpFromHeaders } from "../_shared/login-device.ts";
+import { TERMS_VERSION } from "../_shared/terms.ts";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: corsHeaders });
 const emailSchema = z.string().trim().toLowerCase().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Format email tidak valid");
@@ -17,16 +19,16 @@ const passwordSchema = z.string().min(MIN_PASSWORD_LENGTH, `Sandi minimal ${MIN_
 const codeSchema = z.string().regex(/^\d{6}$/, "Kode harus 6 digit");
 
 const schemas = {
-  signup_start: z.object({ email: emailSchema }),
+  signup_start: z.object({ email: emailSchema, captchaToken: z.string().max(2048).optional(), acceptTerms: z.boolean().optional() }),
   signup_verify: z.object({
     email: emailSchema, code: codeSchema, password: passwordSchema,
     username: z.string().trim().max(40).optional(), phone: z.string().trim().max(25).optional(),
   }),
-  reset_request: z.object({ email: emailSchema }),
+  reset_request: z.object({ email: emailSchema, captchaToken: z.string().max(2048).optional() }),
   reset_check: z.object({ token: z.string().min(20).max(200) }),
   reset_apply: z.object({ token: z.string().min(20).max(200), password: passwordSchema }),
-  email_change_start: z.object({ newEmail: emailSchema }),
-  email_change_verify: z.object({ newEmail: emailSchema, code: codeSchema }),
+  email_change_start: z.object({}).passthrough(),
+  email_change_verify: z.object({}).passthrough(),
   delivery_status: z.object({ email: emailSchema }),
 } as const;
 type Action = keyof typeof schemas;
@@ -116,8 +118,18 @@ Deno.serve(async (request) => {
 
   try {
     // ===== Pendaftaran: kirim kode =====
+    if (action === "signup_start" || action === "reset_request") {
+      // Verifikasi manusia (Turnstile) diperiksa di server sebelum email apa pun dikirim.
+      const cap = await requireCaptcha(input.captchaToken, serverIpFromHeaders(request.headers));
+      if (!cap.ok) return json({ error: cap.error, code: cap.code }, cap.code === "captcha_unavailable" ? 503 : 403);
+    }
+
     if (action === "signup_start") {
       const email = normalizeEmail(input.email);
+      if (input.acceptTerms !== true) return json({ error: "Setujui Syarat dan Ketentuan AGUNG ADI STORE untuk mendaftar.", code: "terms_required" }, 400);
+      // Persetujuan dicatat per email + versi; disambungkan ke akun saat akun saldo dibuat.
+      const { data: had } = await admin.from("terms_acceptances").select("id").eq("email", email).eq("version", TERMS_VERSION).limit(1).maybeSingle();
+      if (!had) await admin.from("terms_acceptances").insert({ email, version: TERMS_VERSION, source: "register", ip_address: serverIpFromHeaders(request.headers), user_agent: (request.headers.get("user-agent") || "").slice(0, 300) });
       const user = await findAuthUser(email);
       if (user?.confirmed) return json({ error: "Email ini sudah terdaftar. Silakan login.", code: "email_exists" }, 409);
       return await issueAndSendOtp(email, "signup");
@@ -129,6 +141,11 @@ Deno.serve(async (request) => {
       // Kode diperiksa lebih dulu: tanpa kode yang benar, tidak ada informasi akun yang keluar.
       const otp = await checkOtp(email, "signup", input.code);
       if (!otp.ok) return otp.res;
+      const { data: agreed } = await admin.from("terms_acceptances").select("id").eq("email", email).eq("version", TERMS_VERSION).limit(1).maybeSingle();
+      if (!agreed) {
+        await admin.from("email_otp_codes").update({ consumed_at: null }).eq("id", otp.id);
+        return json({ error: "Setujui Syarat dan Ketentuan AGUNG ADI STORE untuk mendaftar.", code: "terms_required" }, 400);
+      }
       const user = await findAuthUser(email);
       if (user?.confirmed) return json({ error: "Email ini sudah terdaftar. Silakan login.", code: "email_exists" }, 409);
       const meta: Record<string, string> = {};
@@ -219,38 +236,9 @@ Deno.serve(async (request) => {
       return json({ ok: true });
     }
 
-    // ===== Ganti email akun login (wajib sudah login + lolos 2FA) =====
+    // ===== Ganti email: dipindahkan ke fungsi account-security (kode di email lama + email baru, masa tunggu 30 hari) =====
     if (action === "email_change_start" || action === "email_change_verify") {
-      const ident = await resolveWalletIdentity(request, admin, null);
-      if (!ident.ok) return json({ error: ident.error, code: ident.code }, ident.status);
-      if (ident.via !== "auth") return json({ error: "Sesi login diperlukan.", code: "auth_required" }, 401);
-      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
-      const { data: me } = await admin.auth.getUser(token);
-      const uid = me?.user?.id;
-      if (!uid) return json({ error: "Sesi login diperlukan.", code: "auth_required" }, 401);
-      const oldEmail = normalizeEmail(me.user.email);
-      const newEmail = normalizeEmail(input.newEmail);
-      if (newEmail === oldEmail) return json({ error: "Email baru sama dengan email saat ini." }, 400);
-      const taken = await findAuthUser(newEmail);
-      const { data: walletDup } = await admin.from("user_balances").select("id").ilike("email", newEmail.replace(/[\\%_]/g, "\\$&")).neq("id", ident.walletId).limit(1).maybeSingle();
-      if ((taken && taken.id !== uid) || walletDup) return json({ error: "Email ini sudah dipakai akun lain.", code: "email_exists" }, 409);
-      const purpose = `email_change:${uid}`;
-      if (action === "email_change_start") return await issueAndSendOtp(newEmail, purpose);
-
-      const otp = await checkOtp(newEmail, purpose, input.code);
-      if (!otp.ok) return otp.res;
-      const { error } = await admin.auth.admin.updateUserById(uid, { email: newEmail, email_confirm: true });
-      if (error) {
-        await admin.from("email_otp_codes").update({ consumed_at: null }).eq("id", otp.id);
-        console.error("[auth-email] email_change_verify:", error.message);
-        return json({ error: friendlyAuthAdminError(error.message), code: "email_change_failed" }, 400);
-      }
-      await admin.from("user_balances").update({ email: newEmail }).eq("id", ident.walletId);
-      runInBackground(recordSecurityEvent(admin, {
-        walletId: ident.walletId, email: oldEmail || null, event: "email_changed",
-        device: request.headers.get("user-agent"), detail: "Email akun diganti setelah verifikasi kode di email baru",
-      }));
-      return json({ ok: true, email: newEmail });
+      return json({ error: "Ganti email sekarang memakai kode di email lama dan email baru. Muat ulang halaman lalu ulangi dari Profil > Keamanan.", code: "verification_required" }, 410);
     }
 
     return json({ error: "Aksi tidak dikenal" }, 400);

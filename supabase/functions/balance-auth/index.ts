@@ -7,16 +7,23 @@ import {
   MFA_LOCK_MESSAGE, normalizeMfaCode, type MfaResult,
 } from "../_shared/mfa.ts";
 import { recordSecurityEvent, runInBackground } from "../_shared/security-events.ts";
+import { buildLoginAlertEmail, formatWibTime, LOGIN_METHOD_LABEL } from "../_shared/security-mail.ts";
+import { touchDevice } from "../_shared/trusted-device.ts";
+import { lookupIpLocation } from "../_shared/geo.ts";
+import { captchaConfig, requireCaptcha } from "../_shared/turnstile.ts";
+import { checkSecurityOtp, type OtpPurpose } from "../_shared/security-otp.ts";
+import { setAccountPin } from "../_shared/pin.ts";
+import { TERMS_VERSION } from "../_shared/terms.ts";
 
 // Satu tempat pencatatan riwayat login: IP dari header server, detail perangkat terstruktur.
 // deno-lint-ignore no-explicit-any
-async function insertLoginHistory(admin: any, request: Request, payload: any, userBalanceId: string, accountVisitorId: string, method: string, fallbackDevice: string | null = null) {
+async function insertLoginHistory(admin: any, request: Request, payload: any, userBalanceId: string, accountVisitorId: string, method: string, fallbackDevice: string | null = null, extra: { is_new_device?: boolean } = {}): Promise<{ id: string | null; fields: ReturnType<typeof buildDeviceFields> }> {
   const di = payload?.deviceInfo || {};
   const fields = buildDeviceFields(di.details, request.headers.get("user-agent"));
   const ip = serverIpFromHeaders(request.headers);
   const rawDev = typeof payload?.deviceVisitorId === "string" ? payload.deviceVisitorId : payload?.visitorId;
   const deviceVisitor = typeof rawDev === "string" ? rawDev.trim().slice(0, 80) : null;
-  const { error } = await admin.from("balance_login_history").insert({
+  const { data: inserted, error } = await admin.from("balance_login_history").insert({
     user_balance_id: userBalanceId,
     visitor_id: accountVisitorId,
     device_info: di.device || fallbackDevice,
@@ -26,8 +33,32 @@ async function insertLoginHistory(admin: any, request: Request, payload: any, us
     device_visitor_id: deviceVisitor || null,
     login_method: method,
     ...fields,
-  });
+    ...extra,
+  }).select("id").maybeSingle();
   if (error) console.error("[login_history insert]", error.message);
+  return { id: inserted?.id ?? null, fields };
+}
+
+// Tiket singkat (60 detik, terikat ke satu identitas login) dari server setelah token Turnstile lolos:
+// dipakai saat satu upaya login mencoba dua jalur (akun login baru lalu wallet lama) tanpa meminta verifikasi dua kali.
+async function captchaPassSign(identifier: string, exp: number): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(`${Deno.env.get("LOGIN_CODE_SIGN_SECRET") ?? ""}|captcha-pass`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${exp}:${identifier.trim().toLowerCase()}`));
+  return `${exp}.${Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+async function captchaPassValid(pass: unknown, identifier: string): Promise<boolean> {
+  if (typeof pass !== "string" || !identifier) return false;
+  const exp = Number(pass.split(".")[0]);
+  if (!Number.isFinite(exp) || exp < Date.now() || exp > Date.now() + 120000) return false;
+  return (await captchaPassSign(identifier, exp)) === pass;
+}
+
+/** Tolak permintaan bila Verifikasi Keamanan (Turnstile) aktif dan tokennya tidak sah. */
+async function captchaGate(request: Request, payload: any, identifier = ""): Promise<Response | null> {
+  if (identifier && await captchaPassValid(payload?.captchaPass, identifier)) return null;
+  const r = await requireCaptcha(payload?.captchaToken, serverIpFromHeaders(request.headers));
+  if (r.ok) return null;
+  return Response.json({ error: r.error, code: r.code }, { status: r.code === "captcha_unavailable" ? 503 : 403, headers: corsHeaders });
 }
 
 const corsHeaders = {
@@ -193,34 +224,52 @@ async function logLoginAttempt(
 
 // Selesaikan login: catat riwayat perangkat + notif WA + kembalikan user
 async function finishLogin(admin: ReturnType<typeof createClient>, user: any, payload: any, identifier: string, request: Request, method = "password") {
-  // Deteksi perangkat baru (belum pernah login di akun ini)
-  let isNewDevice = false;
+  // Perangkat baru ditentukan dari token perangkat yang dikeluarkan server (bukan dari IP atau teks perangkat).
   const deviceName = payload.deviceInfo?.device || payload.deviceInfo?.browser || "Perangkat tidak dikenal";
+  let isNewDevice = false;
+  let firstLogin = false;
+  let deviceToken: string | null = null;
   try {
     const { data: known } = await admin
       .from("balance_login_history")
-      .select("id, device_info, browser")
+      .select("logged_in_at, device_info, browser, device_visitor_id, login_method")
       .eq("user_balance_id", user.id)
-      .limit(50);
-    if (Array.isArray(known) && known.length > 0) {
-      isNewDevice = !known.some(
-        (h: any) =>
-          (h.device_info && h.device_info === payload.deviceInfo?.device) ||
-          (h.browser && h.browser === payload.deviceInfo?.browser),
-      );
-    }
-  } catch { /* abaikan */ }
+      .order("logged_in_at", { ascending: true })
+      .limit(200);
+    const history: any[] = Array.isArray(known) ? known : [];
+    // Login pertama setelah pendaftaran (baris pendaftaran sendiri tidak dihitung sebagai login).
+    firstLogin = history.filter((h: any) => h.login_method !== "register").length === 0;
+    // Perangkat yang sudah ada di riwayat sebelum token perangkat diperkenalkan tidak dianggap baru.
+    const devVid = typeof payload.deviceVisitorId === "string" ? payload.deviceVisitorId : payload.visitorId;
+    const legacy = history.find((h: any) =>
+      (devVid && h.device_visitor_id && h.device_visitor_id === devVid) ||
+      (h.device_info && h.device_info === payload.deviceInfo?.device && h.browser && h.browser === payload.deviceInfo?.browser));
+    const dev = await touchDevice(admin, user.id, payload.deviceToken ?? payload.deviceInfo?.details?.deviceToken, deviceName, mfaPepper(), legacy?.logged_in_at ?? null);
+    deviceToken = dev.token;
+    isNewDevice = !dev.known;
+  } catch (e) { console.error("[device]", (e as Error).message); }
 
+  let historyRow: { id: string | null; fields: ReturnType<typeof buildDeviceFields> } | null = null;
   if (payload.deviceInfo) {
-    await insertLoginHistory(admin, request, payload, user.id, user.visitor_id, method);
+    historyRow = await insertLoginHistory(admin, request, payload, user.id, user.visitor_id, method, null, { is_new_device: isNewDevice });
   }
 
-  if (isNewDevice && user.email) {
-    runInBackground(recordSecurityEvent(admin, {
-      walletId: user.id, email: user.email, event: "login_new_device", device: deviceName, ip: serverIpFromHeaders(request.headers),
-    }));
-  }
-  if (isNewDevice) {
+  // Lokasi perkiraan (dari IP) + email "Aktivitas Login Baru" dikerjakan di latar belakang supaya login tidak menunggu.
+  const ipAddr = serverIpFromHeaders(request.headers);
+  runInBackground((async () => {
+    const loc = await lookupIpLocation(ipAddr);
+    if (historyRow?.id && loc) await admin.from("balance_login_history").update({ location: loc.text }).eq("id", historyRow.id);
+    if (!(isNewDevice || firstLogin) || !user.email) return;
+    const f = historyRow?.fields ?? buildDeviceFields(payload?.deviceInfo?.details, request.headers.get("user-agent"));
+    const mail = buildLoginAlertEmail({
+      account: String(user.email), time: formatWibTime(), timezone: "WIB (UTC+7)" + (loc?.timezone ? ` · zona waktu lokasi perkiraan: ${loc.timezone}` : ""),
+      device: [f.device_brand, f.device_model].filter(Boolean).join(" ") || String(deviceName).slice(0, 80),
+      browser: [f.browser_name, f.browser_version].filter(Boolean).join(" "), os: [f.os_name, f.os_version].filter(Boolean).join(" "),
+      ip: ipAddr || "", location: loc?.text || "", method: LOGIN_METHOD_LABEL[method] || method, first: firstLogin,
+    });
+    await recordSecurityEvent(admin, { walletId: user.id, email: user.email, event: firstLogin ? "first_login" : "login_new_device", device: deviceName, ip: ipAddr, mail });
+  })().catch((e) => console.error("[login alert]", (e as Error).message)));
+  if (isNewDevice && !firstLogin) {
     try {
       await admin.rpc("create_notification", {
         p_visitor_id: user.visitor_id,
@@ -255,7 +304,7 @@ async function finishLogin(admin: ReturnType<typeof createClient>, user: any, pa
     if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) { /* @ts-ignore */ EdgeRuntime.waitUntil(p); } else { await p; }
   } catch (e) { console.error("notif dispatch error:", e); }
   const { totp_secret, totp_backup_codes, ...safeUser } = user;
-  return Response.json({ success: true, user: safeUser, action: "logged_in", newDevice: isNewDevice }, { headers: corsHeaders });
+  return Response.json({ success: true, user: safeUser, action: "logged_in", newDevice: isNewDevice, deviceToken }, { headers: corsHeaders });
 }
 function randomLoginCode(len = 8): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -446,6 +495,37 @@ Deno.serve(async (request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    // === VERIFIKASI MANUSIA (Cloudflare Turnstile) ===
+    if (action === "captcha_config") {
+      return Response.json({ success: true, ...captchaConfig(), termsVersion: TERMS_VERSION }, { headers: corsHeaders });
+    }
+
+    // Login email + sandi lewat server, supaya token Turnstile diperiksa SEBELUM sandi dicoba.
+    if (action === "password_login") {
+      const gate = await captchaGate(request, payload);
+      if (gate) return gate;
+      const em = String(payload.email || "").trim().toLowerCase();
+      const pw = String(payload.password || "");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) || !pw || pw.length > 72) {
+        return Response.json({ error: "Email dan sandi wajib diisi" }, { status: 400, headers: corsHeaders });
+      }
+      const lock = await checkLoginLock(admin, em);
+      if (lock.locked) {
+        return Response.json({ error: `Terlalu banyak percobaan login gagal. Coba lagi dalam ${LOGIN_WINDOW_MIN} menit atau reset sandi.`, locked: true }, { status: 429, headers: corsHeaders });
+      }
+      const pub = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "", { auth: { autoRefreshToken: false, persistSession: false } });
+      const { data: signed, error: signErr } = await pub.auth.signInWithPassword({ email: em, password: pw });
+      if (signErr || !signed?.session) {
+        const notConfirmed = /not confirmed/i.test(signErr?.message || "");
+        if (!notConfirmed) await logLoginAttempt(admin, em, false, serverIpFromHeaders(request.headers));
+        // Sandi tidak cocok di akun login baru: browser boleh mencoba wallet lama sekali dengan tiket ini (tanpa verifikasi ulang).
+        const captchaPass = notConfirmed ? undefined : await captchaPassSign(em, Date.now() + 60000);
+        return Response.json({ error: notConfirmed ? "Email belum diverifikasi." : "Email atau sandi salah.", code: notConfirmed ? "email_not_confirmed" : "invalid_credentials", captchaPass }, { status: 401, headers: corsHeaders });
+      }
+      await logLoginAttempt(admin, em, true, null);
+      return Response.json({ success: true, session: { access_token: signed.session.access_token, refresh_token: signed.session.refresh_token } }, { headers: corsHeaders });
+    }
+
     // === AUTH BRIDGE: login account (Supabase Auth) -> existing wallet (user_balances) ===
     // Identity comes ONLY from the verified bearer token; never from the request body.
     if (action === "auth_link") {
@@ -500,6 +580,8 @@ Deno.serve(async (request) => {
         }
         row = created;
         linked = true;
+        // Persetujuan S&K saat daftar dicatat per email sebelum akun saldo ada: sambungkan ke akun ini.
+        await admin.from("terms_acceptances").update({ user_balance_id: created.id, auth_user_id: authUser.id }).eq("email", authEmail).is("user_balance_id", null);
       }
       // Keep wallet email in sync with the confirmed login email (after email-change confirmation).
       if (authEmail && row.email !== authEmail) {
@@ -515,7 +597,7 @@ Deno.serve(async (request) => {
         await markSessionMfa(admin, token, authUser.id);
       }
       const { totp_secret: _s, totp_backup_codes: _b, auth_user_id: _a, ...safe } = row as any;
-      const res = await finishLogin(admin, safe, payload, authEmail, request, "auth");
+      const res = await finishLogin(admin, safe, payload, authEmail, request, (authUser.app_metadata as any)?.provider === "google" ? "google" : "auth");
       if (linked) console.log("auth_link linked wallet", row.id);
       return res;
     }
@@ -570,6 +652,13 @@ Deno.serve(async (request) => {
     // === REGISTER ===
     if (action === "register") {
       const { username, phone, email, password } = payload;
+      {
+        const gate = await captchaGate(request, payload);
+        if (gate) return gate;
+      }
+      if (payload.acceptTerms !== true) {
+        return Response.json({ error: "Setujui Syarat dan Ketentuan AGUNG ADI STORE untuk mendaftar.", code: "terms_required" }, { status: 400, headers: corsHeaders });
+      }
 
       if (!username || username.trim().length < 3) {
         return Response.json({ error: "Username minimal 3 karakter" }, { status: 400, headers: corsHeaders });
@@ -699,6 +788,7 @@ Deno.serve(async (request) => {
         if (payload.deviceInfo) {
           await insertLoginHistory(admin, request, payload, upgradedGuest.id, visitorId, "register", null);
         }
+        await admin.from("terms_acceptances").insert({ user_balance_id: upgradedGuest.id, email: normalizedEmail, version: TERMS_VERSION, source: "register", ip_address: serverIpFromHeaders(request.headers), user_agent: (request.headers.get("user-agent") || "").slice(0, 300) });
 
         return Response.json({ success: true, user: upgradedGuest, action: "registered" }, { headers: corsHeaders });
       }
@@ -722,6 +812,7 @@ Deno.serve(async (request) => {
       if (payload.deviceInfo) {
         await insertLoginHistory(admin, request, payload, newUser.id, visitorId, "register", null);
       }
+      await admin.from("terms_acceptances").insert({ user_balance_id: newUser.id, email: normalizedEmail, version: TERMS_VERSION, source: "register", ip_address: serverIpFromHeaders(request.headers), user_agent: (request.headers.get("user-agent") || "").slice(0, 300) });
 
       return Response.json({ success: true, user: newUser, action: "registered" }, { headers: corsHeaders });
     }
@@ -739,6 +830,12 @@ Deno.serve(async (request) => {
         request.headers.get("x-forwarded-for")?.split(",")[0].trim() ??
         request.headers.get("cf-connecting-ip") ??
         null;
+
+      // Langkah pertama login wajib lolos Verifikasi Keamanan; langkah kode 2FA sudah dijaga sandi + batas percobaan.
+      if (action === "login") {
+        const gate = await captchaGate(request, payload, String(identifier));
+        if (gate) return gate;
+      }
 
       const lock = await checkLoginLock(admin, identifier);
       if (lock.locked) {
@@ -807,7 +904,12 @@ Deno.serve(async (request) => {
 
       // ── STEP 2b: verifikasi 2FA saat login (kode authenticator / kode cadangan sekali pakai) ──
       if (action === "verify_totp") {
-        if (!user.totp_enabled) return await finishLogin(admin, user, payload, identifier, request);
+        if (!user.totp_enabled) {
+          // Akun tanpa 2FA tidak boleh memakai langkah ini untuk melewati Verifikasi Keamanan.
+          const gate = await captchaGate(request, payload, String(identifier));
+          if (gate) return gate;
+          return await finishLogin(admin, user, payload, identifier, request);
+        }
         const v = await verifyMfa(admin, user, payload.totpCode);
         if (!v.ok) return await mfaDenied(admin, user, v, request, payload);
         return await finishLogin(admin, user, payload, identifier, request);
@@ -815,33 +917,10 @@ Deno.serve(async (request) => {
     }
 
 
-    // === CHANGE PASSWORD (using old password) ===
-    if (action === "change_password") {
-      const { visitorId, oldPassword, newPassword } = payload;
-      if (!visitorId || !oldPassword || !newPassword) {
-        return Response.json({ error: "Data tidak lengkap" }, { status: 400, headers: corsHeaders });
-      }
-      if (newPassword.length < 8) {
-        return Response.json({ error: "Sandi baru minimal 8 karakter" }, { status: 400, headers: corsHeaders });
-      }
-
-      const oldHash = await hashPassword(oldPassword);
-      const { data: user } = await admin
-        .from("user_balances")
-        .select("id, email")
-        .eq("visitor_id", visitorId)
-        .eq("password_hash", oldHash)
-        .maybeSingle();
-
-      if (!user) {
-        return Response.json({ error: "Sandi lama salah" }, { status: 401, headers: corsHeaders });
-      }
-
-      const newHash = await hashPassword(newPassword);
-      await admin.from("user_balances").update({ password_hash: newHash }).eq("id", user.id);
-      runInBackground(recordSecurityEvent(admin, { walletId: user.id, email: user.email, event: "password_changed", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) }));
-
-      return Response.json({ success: true, message: "Sandi berhasil diubah" }, { headers: corsHeaders });
+    // === CHANGE PASSWORD / CHANGE EMAIL lama: dipindahkan ke fungsi account-security ===
+    // Ganti sandi kini wajib sandi lama + kode verifikasi (Gmail/WhatsApp); ganti email wajib kode di email lama dan baru.
+    if (action === "change_password" || action === "change_email") {
+      return Response.json({ error: "Perubahan ini sekarang memerlukan kode verifikasi. Muat ulang halaman lalu ulangi dari Profil > Keamanan.", code: "verification_required" }, { status: 410, headers: corsHeaders });
     }
 
     // === RESET PASSWORD (using admin token) ===
@@ -878,45 +957,6 @@ Deno.serve(async (request) => {
       }
 
       return Response.json({ success: true, message: "Sandi berhasil direset" }, { headers: corsHeaders });
-    }
-
-    // === CHANGE EMAIL ===
-    if (action === "change_email") {
-      const { visitorId, newEmail, password } = payload;
-      if (!visitorId || !newEmail || !password) {
-        return Response.json({ error: "Data tidak lengkap" }, { status: 400, headers: corsHeaders });
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
-        return Response.json({ error: "Format email tidak valid" }, { status: 400, headers: corsHeaders });
-      }
-
-      const passwordHash = await hashPassword(password);
-      const { data: user } = await admin
-        .from("user_balances")
-        .select("id")
-        .eq("visitor_id", visitorId)
-        .eq("password_hash", passwordHash)
-        .maybeSingle();
-
-      if (!user) {
-        return Response.json({ error: "Sandi salah" }, { status: 401, headers: corsHeaders });
-      }
-
-      // Check if new email is already used
-      const { data: existing } = await admin
-        .from("user_balances")
-        .select("id")
-        .eq("email", newEmail.trim().toLowerCase())
-        .neq("id", user.id)
-        .maybeSingle();
-
-      if (existing) {
-        return Response.json({ error: "Email sudah digunakan akun lain" }, { status: 400, headers: corsHeaders });
-      }
-
-      await admin.from("user_balances").update({ email: newEmail.trim().toLowerCase() }).eq("id", user.id);
-
-      return Response.json({ success: true, message: "Email berhasil diubah" }, { headers: corsHeaders });
     }
 
     // === UPDATE PROFILE (username, phone) ===
@@ -999,6 +1039,16 @@ Deno.serve(async (request) => {
         .maybeSingle();
       if (!u) return Response.json({ error: "Akun tidak ditemukan" }, { status: 404, headers: corsHeaders });
       const ev = { walletId: u.id, email: u.email, device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) };
+      // Bukti kepemilikan lewat kode Gmail (sekali pakai) untuk setiap perubahan 2FA.
+      let lastOtpId: string | null = null;
+      // Kode Gmail sudah hangus tetapi langkah berikutnya gagal (mis. kode authenticator salah): kode Gmail boleh dipakai lagi.
+      const restoreOtp = async () => { if (lastOtpId) await admin.from("email_otp_codes").update({ consumed_at: null }).eq("id", lastOtpId); };
+      const emailOtpGate = async (purpose: OtpPurpose): Promise<Response | null> => {
+        if (!u.email) return Response.json({ error: "Akun ini belum punya email. Tambahkan email dulu di Profil.", code: "no_email" }, { status: 400, headers: corsHeaders });
+        const otp = await checkSecurityOtp(admin, { walletId: u.id, purpose, channel: "email", to: u.email, code: payload.emailOtp, pepper: mfaPepper() || serviceRoleKey });
+        if (otp.ok) { lastOtpId = otp.id; return null; }
+        return Response.json({ error: otp.code === "otp_format" ? "Masukkan kode 6 digit yang dikirim ke Gmail kamu." : `Kode Gmail: ${otp.error}`, code: otp.code }, { status: otp.status, headers: corsHeaders });
+      };
       const markIfSession = async () => {
         if (who.via !== "auth") return;
         const t = bearerOf(request);
@@ -1011,12 +1061,16 @@ Deno.serve(async (request) => {
           success: true,
           enabled: !!u.totp_enabled,
           mandatory: false,
+          canDisable: true,
+          hasEmail: !!u.email,
           backupCount: Array.isArray(u.totp_backup_codes) ? u.totp_backup_codes.length : 0,
         }, { headers: corsHeaders });
       }
 
       if (action === "start_2fa_setup") {
         if (u.totp_enabled) return Response.json({ error: "2FA sudah aktif" }, { status: 400, headers: corsHeaders });
+        const denied = await emailOtpGate("2fa_enable");
+        if (denied) return denied;
         const setup = await startTotpSetup(admin, u);
         return Response.json({ success: true, ...setup }, { headers: corsHeaders });
       }
@@ -1034,10 +1088,22 @@ Deno.serve(async (request) => {
       }
 
       if (action === "disable_2fa") {
-        return Response.json({
-          error: "2FA yang sudah aktif tidak bisa dinonaktifkan. Jika ganti HP, pakai \"Ganti Perangkat Authenticator\".",
-          code: "mfa_mandatory",
-        }, { status: 403, headers: corsHeaders });
+        // Nonaktifkan 2FA: kode authenticator / kode cadangan + kode Gmail + konfirmasi akhir. Tidak bisa hanya menekan tombol.
+        if (!u.totp_enabled) return Response.json({ error: "2FA belum aktif" }, { status: 400, headers: corsHeaders });
+        if (payload.confirm !== true) return Response.json({ error: "Konfirmasi penonaktifan diperlukan.", code: "confirm_required" }, { status: 400, headers: corsHeaders });
+        if (!normalizeMfaCode(payload.totpCode)) return Response.json({ error: "Masukkan kode authenticator atau kode cadangan." }, { status: 400, headers: corsHeaders });
+        if (!/^\d{6}$/.test(String(payload.emailOtp ?? "").trim())) return Response.json({ error: "Masukkan kode 6 digit yang dikirim ke Gmail kamu.", code: "otp_format" }, { status: 400, headers: corsHeaders });
+        const denied = await emailOtpGate("2fa_disable");
+        if (denied) return denied;
+        const v = await verifyMfa(admin, u, payload.totpCode);
+        if (!v.ok) { await restoreOtp(); return await mfaDenied(admin, u, v, request, payload); }
+        await admin.from("user_balances").update({ totp_enabled: false, totp_secret: null, totp_pending_secret: null, totp_backup_codes: [] }).eq("id", u.id);
+        if (who.via === "auth") {
+          const { data: au } = await admin.auth.getUser(bearerOf(request)).catch(() => ({ data: null }));
+          if (au?.user) await admin.from("wallet_mfa_sessions").delete().eq("auth_user_id", au.user.id);
+        }
+        runInBackground(recordSecurityEvent(admin, { ...ev, event: "2fa_disabled", detail: "Verifikasi 2 Langkah dinonaktifkan setelah kode Gmail dan kode authenticator diverifikasi." }));
+        return Response.json({ success: true, enabled: false }, { headers: corsHeaders });
       }
 
       // Aksi berikut butuh 2FA aktif + kode valid.
@@ -1058,9 +1124,12 @@ Deno.serve(async (request) => {
       }
 
       if (action === "rotate_2fa_start") {
-        // Pindah ke HP baru: wajib kode authenticator lama atau kode cadangan. 2FA lama tetap aktif sampai yang baru terkonfirmasi.
+        // Pindah ke HP baru: wajib kode Gmail + kode authenticator lama atau kode cadangan. 2FA lama tetap aktif sampai yang baru terkonfirmasi.
+        if (!/^\d{6}$/.test(String(payload.emailOtp ?? "").trim())) return Response.json({ error: "Masukkan kode 6 digit yang dikirim ke Gmail kamu.", code: "otp_format" }, { status: 400, headers: corsHeaders });
+        const denied = await emailOtpGate("2fa_rotate");
+        if (denied) return denied;
         const v = await verifyMfa(admin, u, payload.totpCode);
-        if (!v.ok) return await mfaDenied(admin, u, v, request, payload);
+        if (!v.ok) { await restoreOtp(); return await mfaDenied(admin, u, v, request, payload); }
         const pending = generateTotpSecret();
         await admin.from("user_balances").update({ totp_pending_secret: pending }).eq("id", u.id);
         return Response.json({ success: true, otpauth: otpauthUrl(String(u.username || u.email || u.visitor_id), pending), secret: pending }, { headers: corsHeaders });
@@ -1126,6 +1195,11 @@ Deno.serve(async (request) => {
         .select("id, visitor_id, username, phone, email, balance, totp_secret, totp_enabled, totp_backup_codes")
         .eq("login_code", rawCode)
         .maybeSingle();
+      // Verifikasi Keamanan wajib, kecuali langkah kedua (kode 2FA) milik akun yang memang memakai 2FA.
+      if (!(user?.totp_enabled && normalizeMfaCode(payload.totpCode))) {
+        const gate = await captchaGate(request, payload);
+        if (gate) return gate;
+      }
       if (!user) {
         return Response.json({ error: "Kode login tidak ditemukan atau sudah diganti" }, { status: 401, headers: corsHeaders });
       }
@@ -1278,7 +1352,7 @@ Deno.serve(async (request) => {
         return Response.json({ error: "Sesi login milik akun lain. Silakan login ulang akun ini.", code: "account_mismatch" }, { status: 409, headers: corsHeaders });
       }
       const deviceVisitor = typeof payload.deviceVisitorId === "string" ? payload.deviceVisitorId.trim() : "";
-      const cols = "id, logged_in_at, device_info, browser, ip_address, ip_source, device_visitor_id, device_brand, device_model, os_name, os_version, browser_name, browser_version, network_type, login_method";
+      const cols = "id, logged_in_at, device_info, browser, ip_address, ip_source, device_visitor_id, device_brand, device_model, os_name, os_version, browser_name, browser_version, network_type, login_method, location, is_new_device, status";
 
       if (action === "security_summary") {
         const since = new Date(Date.now() - 30 * 86400000).toISOString();
@@ -1326,8 +1400,11 @@ Deno.serve(async (request) => {
 
     // === REQUEST WA RESET CODE (password / pin / email) ===
     if (action === "request_reset_code") {
-      const purpose = String(payload.purpose || "").trim(); // password | pin | email
-      if (!["password", "pin", "email"].includes(purpose)) {
+      const purpose = String(payload.purpose || "").trim(); // password | pin
+      if (purpose === "email") {
+        return Response.json({ error: "Ganti email sekarang memakai kode di email lama dan email baru. Ulangi dari Profil > Keamanan.", code: "verification_required" }, { status: 410, headers: corsHeaders });
+      }
+      if (!["password", "pin"].includes(purpose)) {
         return Response.json({ error: "Jenis reset tidak valid" }, { status: 400, headers: corsHeaders });
       }
       const requesterVisitor = String(payload.visitorId || "").trim();
@@ -1413,7 +1490,10 @@ Deno.serve(async (request) => {
     // === APPLY WA RESET (verifikasi kode + terapkan perubahan) ===
     if (action === "apply_reset_code") {
       const purpose = String(payload.purpose || "").trim();
-      if (!["password", "pin", "email"].includes(purpose)) {
+      if (purpose === "email") {
+        return Response.json({ error: "Ganti email sekarang memakai kode di email lama dan email baru. Ulangi dari Profil > Keamanan.", code: "verification_required" }, { status: 410, headers: corsHeaders });
+      }
+      if (!["password", "pin"].includes(purpose)) {
         return Response.json({ error: "Jenis reset tidak valid" }, { status: 400, headers: corsHeaders });
       }
       const requesterVisitor = String(payload.visitorId || "").trim();
@@ -1474,18 +1554,8 @@ Deno.serve(async (request) => {
         runInBackground(recordSecurityEvent(admin, { walletId: user.id, email: user.email, event: "password_changed", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers), detail: "Sandi direset memakai kode WhatsApp." }));
       } else if (purpose === "pin") {
         if (!/^\d{6}$/.test(newValue)) return Response.json({ error: "PIN harus 6 digit angka" }, { status: 400, headers: corsHeaders });
-        const pinHash = await hashPassword(newValue);
-        const { data: existingPin } = await admin.from("user_pins").select("id").eq("visitor_id", user.visitor_id).maybeSingle();
-        if (existingPin) {
-          await admin.from("user_pins").update({ pin_hash: pinHash, updated_at: new Date().toISOString() }).eq("visitor_id", user.visitor_id);
-        } else {
-          await admin.from("user_pins").insert({ visitor_id: user.visitor_id, pin_hash: pinHash });
-        }
-      } else if (purpose === "email") {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newValue)) return Response.json({ error: "Format email tidak valid" }, { status: 400, headers: corsHeaders });
-        const { data: existing } = await admin.from("user_balances").select("id").eq("email", newValue.toLowerCase()).neq("id", user.id).maybeSingle();
-        if (existing) return Response.json({ error: "Email sudah dipakai akun lain" }, { status: 400, headers: corsHeaders });
-        await admin.from("user_balances").update({ email: newValue.toLowerCase() }).eq("id", user.id);
+        if (!(await setAccountPin(admin, user.visitor_id, newValue))) return Response.json({ error: "PIN gagal disimpan. Coba lagi." }, { status: 500, headers: corsHeaders });
+        runInBackground(recordSecurityEvent(admin, { walletId: user.id, email: user.email, event: "pin_changed", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers), detail: "PIN transaksi direset memakai kode WhatsApp." }));
       }
 
       await admin.from("balance_wa_reset_codes").update({ is_used: true }).eq("id", codeRow.id);

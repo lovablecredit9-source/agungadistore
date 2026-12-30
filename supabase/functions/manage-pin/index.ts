@@ -1,19 +1,11 @@
 import { isAdminRequest, forbidden } from "../_shared/admin.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { accountHasPin, accountPinVisitorId, linkedPinVisitorIds, verifyAccountPin } from "../_shared/pin.ts";
+import { accountHasPin, accountPinVisitorId, linkedPinVisitorIds, setAccountPin, verifyAccountPin } from "../_shared/pin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-
-async function hashPin(pin: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(pin);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
-}
 
 // Rate limit configuration (per visitor / per action)
 const RATE_LIMITS: Record<string, { max: number; windowMinutes: number }> = {
@@ -130,8 +122,7 @@ Deno.serve(async (request) => {
         await logAttempt(admin, visitorId, "create", false, ip);
         return Response.json({ error: "PIN sudah ada. Gunakan reset jika lupa." }, { status: 400, headers: corsHeaders });
       }
-      const hash = await hashPin(cleanPin);
-      const { error: insErr } = await admin.from("user_pins").insert({ visitor_id: accountVid, pin_hash: hash });
+      const insErr = !(await setAccountPin(admin, accountVid, cleanPin));
       if (insErr) return Response.json({ error: "Gagal menyimpan PIN" }, { status: 500, headers: corsHeaders });
       await logAttempt(admin, visitorId, "create", true, ip);
       return Response.json({ success: true, message: "PIN berhasil dibuat" }, { headers: corsHeaders });
@@ -188,12 +179,8 @@ Deno.serve(async (request) => {
         return Response.json({ error: "Token reset sudah expired" }, { status: 400, headers: corsHeaders });
       }
 
-      const hash = await hashPin(cleanNewPin);
-      const now = new Date().toISOString();
       // Simpan di akun (PIN akun selalu diutamakan saat verifikasi).
-      const { data: own } = await admin.from("user_pins").select("id").eq("visitor_id", accountVid).maybeSingle();
-      if (own) await admin.from("user_pins").update({ pin_hash: hash, updated_at: now }).eq("id", own.id);
-      else await admin.from("user_pins").insert({ visitor_id: accountVid, pin_hash: hash });
+      if (!(await setAccountPin(admin, accountVid, cleanNewPin))) return Response.json({ error: "Gagal menyimpan PIN" }, { status: 500, headers: corsHeaders });
       await admin.from("pin_reset_tokens").update({ is_used: true }).eq("id", tokenRow.id);
       await logAttempt(admin, visitorId, "reset", true, ip);
 

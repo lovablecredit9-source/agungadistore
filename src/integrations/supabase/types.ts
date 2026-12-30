@@ -128,6 +128,46 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_action_log: {
+        Row: {
+          action: string
+          actor: string | null
+          admin_user_id: string | null
+          created_at: string
+          id: string
+          reason: string | null
+          status_after: Json | null
+          status_before: Json | null
+          user_balance_id: string | null
+          visitor_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor?: string | null
+          admin_user_id?: string | null
+          created_at?: string
+          id?: string
+          reason?: string | null
+          status_after?: Json | null
+          status_before?: Json | null
+          user_balance_id?: string | null
+          visitor_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor?: string | null
+          admin_user_id?: string | null
+          created_at?: string
+          id?: string
+          reason?: string | null
+          status_after?: Json | null
+          status_before?: Json | null
+          user_balance_id?: string | null
+          visitor_id?: string | null
+        }
+        Relationships: []
+      }
       admin_posts: {
         Row: {
           action_tab: string | null
@@ -1408,11 +1448,14 @@ export type Database = {
           id: string
           ip_address: string | null
           ip_source: string | null
+          is_new_device: boolean | null
+          location: string | null
           logged_in_at: string
           login_method: string | null
           network_type: string | null
           os_name: string | null
           os_version: string | null
+          status: string
           user_agent: string | null
           user_balance_id: string
           visitor_id: string
@@ -1429,11 +1472,14 @@ export type Database = {
           id?: string
           ip_address?: string | null
           ip_source?: string | null
+          is_new_device?: boolean | null
+          location?: string | null
           logged_in_at?: string
           login_method?: string | null
           network_type?: string | null
           os_name?: string | null
           os_version?: string | null
+          status?: string
           user_agent?: string | null
           user_balance_id: string
           visitor_id: string
@@ -1449,11 +1495,14 @@ export type Database = {
           id?: string
           ip_address?: string | null
           ip_source?: string | null
+          is_new_device?: boolean | null
+          location?: string | null
           logged_in_at?: string
           login_method?: string | null
           network_type?: string | null
           os_name?: string | null
           os_version?: string | null
+          status?: string
           user_agent?: string | null
           user_balance_id?: string
           visitor_id?: string
@@ -4271,6 +4320,58 @@ export type Database = {
         }
         Relationships: []
       }
+      email_change_requests: {
+        Row: {
+          auth_user_id: string | null
+          cancelled_at: string | null
+          completed_at: string | null
+          created_at: string
+          device: string | null
+          device_trusted: boolean
+          effective_at: string | null
+          id: string
+          ip_address: string | null
+          new_email: string
+          old_email: string | null
+          status: string
+          updated_at: string
+          user_balance_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth_user_id?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          created_at?: string
+          device?: string | null
+          device_trusted?: boolean
+          effective_at?: string | null
+          id?: string
+          ip_address?: string | null
+          new_email: string
+          old_email?: string | null
+          status?: string
+          updated_at?: string
+          user_balance_id: string
+        }
+        Update: {
+          auth_user_id?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          created_at?: string
+          device?: string | null
+          device_trusted?: boolean
+          effective_at?: string | null
+          id?: string
+          ip_address?: string | null
+          new_email?: string
+          old_email?: string | null
+          status?: string
+          updated_at?: string
+          user_balance_id?: string
+        }
+        Relationships: []
+      }
       email_delivery_log: {
         Row: {
           checked_at: string | null
@@ -4305,6 +4406,25 @@ export type Database = {
           reason?: string | null
           recipient?: string
           status?: string
+        }
+        Relationships: []
+      }
+      email_notification_prefs: {
+        Row: {
+          prefs: NonNullable<Json>
+          updated_at: string
+          user_balance_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          prefs?: NonNullable<Json>
+          updated_at?: string
+          user_balance_id: string
+        }
+        Update: {
+          prefs?: NonNullable<Json>
+          updated_at?: string
+          user_balance_id?: string
         }
         Relationships: []
       }
@@ -15788,6 +15908,43 @@ export type Database = {
         }
         Relationships: []
       }
+      terms_acceptances: {
+        Row: {
+          accepted_at: string
+          auth_user_id: string | null
+          email: string | null
+          id: string
+          ip_address: string | null
+          source: string
+          user_agent: string | null
+          user_balance_id: string | null
+          version: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string
+          auth_user_id?: string | null
+          email?: string | null
+          id?: string
+          ip_address?: string | null
+          source?: string
+          user_agent?: string | null
+          user_balance_id?: string | null
+          version: string
+        }
+        Update: {
+          accepted_at?: string
+          auth_user_id?: string | null
+          email?: string | null
+          id?: string
+          ip_address?: string | null
+          source?: string
+          user_agent?: string | null
+          user_balance_id?: string | null
+          version?: string
+        }
+        Relationships: []
+      }
       ticket_internal_notes: {
         Row: {
           author: string | null
@@ -16188,6 +16345,7 @@ export type Database = {
         Row: {
           attempts: number
           audience: string
+          class: string
           created_at: string
           event: string
           event_key: string
@@ -16205,6 +16363,7 @@ export type Database = {
         Insert: {
           attempts?: number
           audience: string
+          class?: string
           created_at?: string
           event: string
           event_key: string
@@ -16221,6 +16380,7 @@ export type Database = {
         Update: {
           attempts?: number
           audience?: string
+          class?: string
           created_at?: string
           event?: string
           event_key?: string
@@ -16233,6 +16393,37 @@ export type Database = {
           status?: string
           updated_at?: string
           visitor_id?: string | null
+        }
+        Relationships: []
+      }
+      trusted_devices: {
+        Row: {
+          first_seen_at: string
+          id: string
+          label: string | null
+          last_seen_at: string
+          revoked_at: string | null
+          token_hash: string
+          user_balance_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          first_seen_at?: string
+          id?: string
+          label?: string | null
+          last_seen_at?: string
+          revoked_at?: string | null
+          token_hash: string
+          user_balance_id: string
+        }
+        Update: {
+          first_seen_at?: string
+          id?: string
+          label?: string | null
+          last_seen_at?: string
+          revoked_at?: string | null
+          token_hash?: string
+          user_balance_id?: string
         }
         Relationships: []
       }
@@ -18260,6 +18451,10 @@ export type Database = {
         Args: { p_visitor_id: string }
         Returns: string
       }
+      pin_hash_matches: {
+        Args: { p_pin: string; p_stored: string }
+        Returns: boolean
+      }
       pin_linked_visitor_ids: {
         Args: { p_visitor_id: string }
         Returns: string[]
@@ -18553,6 +18748,10 @@ export type Database = {
         Args: { p_avatar_url: string; p_visitor_id: string }
         Returns: boolean
       }
+      set_account_pin: {
+        Args: { p_pin: string; p_visitor_id: string }
+        Returns: boolean
+      }
       spend_account_gems: {
         Args: { p_amount: number; p_visitor_id: string }
         Returns: number
@@ -18668,6 +18867,33 @@ export type Database = {
         Returns: {
           attempts: number
           audience: string
+          class: string
+          created_at: string
+          event: string
+          event_key: string
+          gmail_message_id: string | null
+          id: string
+          last_error: string | null
+          payload: NonNullable<Json>
+          recipient: string | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          visitor_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "transaction_email_outbox"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      txmail_claim_activity: {
+        Args: { p_gap_minutes?: number; p_min_age_seconds?: number }
+        Returns: {
+          attempts: number
+          audience: string
+          class: string
           created_at: string
           event: string
           event_key: string
@@ -18696,6 +18922,10 @@ export type Database = {
           p_payload: Json
           p_visitor: string
         }
+        Returns: undefined
+      }
+      txmail_enqueue_activity: {
+        Args: { p_key: string; p_payload: Json; p_visitor: string }
         Returns: undefined
       }
       txmail_kick: { Args: Record<PropertyKey, never>; Returns: undefined }

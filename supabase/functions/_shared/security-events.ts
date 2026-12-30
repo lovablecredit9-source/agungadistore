@@ -8,6 +8,7 @@ export const EMAIL_DEDUPE_MIN: Partial<Record<SecurityEventType, number>> = {
   suspicious_activity: 30,
   login_new_device: 1,
   password_changed: 1,
+  first_login: 1,
 };
 
 export type SecurityEventInput = {
@@ -19,6 +20,10 @@ export type SecurityEventInput = {
   ip?: string | null;
   detail?: string;
   notify?: boolean; // default true
+  /** Email khusus (mis. detail login perangkat baru) menggantikan email keamanan umum. */
+  mail?: { subject: string; text: string; html: string };
+  /** Alamat tambahan yang juga diberi tahu (mis. email baru saat ganti email). */
+  alsoNotify?: string[];
 };
 
 // deno-lint-ignore no-explicit-any
@@ -36,9 +41,12 @@ export async function recordSecurityEvent(admin: any, input: SecurityEventInput)
       if ((count ?? 0) > 0) skipMail = true;
     }
     if (!skipMail && input.email) {
-      const mail = buildSecurityEmail({ event: input.event, time: formatWibTime(), device: input.device || "Tidak diketahui", status, detail: input.detail });
+      const mail = input.mail ?? buildSecurityEmail({ event: input.event, time: formatWibTime(), device: input.device || "Tidak diketahui", status, detail: input.detail });
       tracked = await sendTrackedMail(admin, "security", input.email, mail);
       emailed = tracked.sent;
+      for (const extra of (input.alsoNotify ?? []).filter((e) => e && e.toLowerCase() !== String(input.email).toLowerCase()).slice(0, 2)) {
+        await sendTrackedMail(admin, "security", extra, mail);
+      }
     }
     await admin.from("account_security_events").insert({
       user_balance_id: input.walletId,

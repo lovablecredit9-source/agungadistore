@@ -19,6 +19,9 @@ Deno.serve(async (req) => {
     const action = String(body.action || "");
     // Semua aksi fungsi ini khusus admin (ban/unban/list/cari user).
     if (!(await isAdminRequest(req, supabase))) return forbidden(corsHeaders);
+    // Siapa admin yang bertindak (dicatat di log tindakan admin oleh trigger database).
+    const { data: actor } = await supabase.auth.getUser((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim());
+    const adminLabel = `admin:${actor?.user?.email || actor?.user?.id || "unknown"}`;
 
     if (action === "ban") {
       const visitor_id = String(body.visitor_id || "").trim();
@@ -64,6 +67,7 @@ Deno.serve(async (req) => {
           is_permanent,
           banned_until,
           is_active: true,
+          banned_by: adminLabel,
         })
         .select()
         .single();

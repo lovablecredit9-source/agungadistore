@@ -149,3 +149,18 @@
 - [x] Game untung-untungan & toko koin/gem ikut diskon event (server menghitung, browser hanya menampilkan); 18 fungsi + Booster Poin (SQL) diperbarui dan dideploy.
 - [ ] Toko power-up di NeonStreakHub masih memotong koin/gem dari browser (sudah ada sebelumnya); sebaiknya dipindah ke server.
 - [ ] Uji beli sungguhan saat event aktif (1 Jan 2027 00:00 WIB) belum dilakukan; yang diuji: semua daftar harga pada 0% dan Booster Poin 20→10 pada 50% (dibatalkan).
+
+## Security & Automation Upgrade V3 (30 Des 2026)
+- [x] 2FA opsional: aktif/nonaktif/ganti perangkat dengan kode Gmail (diuji akun uji, server + layar)
+- [x] Reset PIN lewat kode Gmail, PIN baru disimpan dengan pengacakan kuat (diuji)
+- [x] Ganti sandi: sandi lama + kode Gmail; pilihan WhatsApp menolak jujur saat bot WA mati (diuji)
+- [x] Ganti email: kode email lama + baru, masa tunggu 30 hari perangkat baru, batal, penyelesaian (diuji)
+- [x] Email "Aktivitas Login Baru" + lokasi perkiraan + riwayat login (web diuji; bot Telegram/WA belum diuji langsung)
+- [x] Syarat & Ketentuan: halaman, centang wajib, pencatatan persetujuan
+- [x] Email transaksi: Gem, Kredit, hadiah (ringkasan), seller, status akun oleh admin, pengaturan notifikasi
+- [ ] Turnstile: kode terpasang dan diuji dengan kunci uji Cloudflare; menunggu Site Key + Secret Key milik pemilik
+- [ ] Login GitHub: tidak didukung Lovable Cloud (tidak dikerjakan)
+- [ ] Login Google: tombol ada, belum diuji dengan akun Google asli; tambah sandi untuk akun Google belum diuji
+- [ ] Uji pembelian sungguhan per fitur (Streak, Fire Pass, Lucky Draw, dll.) dengan akun bersaldo: yang diuji baru catatan Gem/Kredit uji
+- [ ] Pemulihan akun bila kehilangan authenticator DAN kode cadangan: belum ada alur khusus (saat ini lewat admin)
+- [ ] Bot WhatsApp sedang mati sejak 6 Nov 2026: kode WA tidak terkirim sampai bot dinyalakan
