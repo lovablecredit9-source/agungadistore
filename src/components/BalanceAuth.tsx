@@ -1646,7 +1646,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                   ) : (
                     <>
                       <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        2FA aktif dan melindungi akun ini. Masukkan 6 digit kode dari <b>Google Authenticator</b> untuk melihat barcode atau membuat ulang kode cadangan. Ganti HP atau ingin menonaktifkan? Isi kode authenticator <i>atau</i> 8 digit kode cadangan di sini, lalu pilih tombolnya; kamu juga akan diminta kode Gmail.
+                        2FA aktif dan melindungi akun ini. Masukkan 6 digit kode dari <b>Google Authenticator</b> untuk melihat barcode atau membuat ulang kode cadangan. Ganti HP? Isi kode authenticator <i>atau</i> 8 digit kode cadangan di sini, lalu pilih tombolnya; kamu juga akan diminta kode Gmail. Untuk menonaktifkan 2FA cukup kode Gmail, kolom ini tidak perlu diisi.
                       </p>
                       <Input
                         inputMode="numeric"
