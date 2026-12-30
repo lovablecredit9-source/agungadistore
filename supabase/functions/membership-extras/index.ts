@@ -1,3 +1,4 @@
+import { paySaldoWithPin, refundSaldo } from "../_shared/saldo-pay.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
@@ -61,13 +62,6 @@ function rollLuckyRewards(count: number) {
   return out;
 }
 
-async function deductBalance(supabase: any, visitorId: string, amount: number) {
-  const { data: gp } = await supabase.from("game_profiles").select("user_balance_id").eq("visitor_id", visitorId).maybeSingle();
-  if (!gp?.user_balance_id) throw new Error("Login akun saldo dulu");
-  const { data: bal } = await supabase.from("user_balances").select("id, balance").eq("id", gp.user_balance_id).maybeSingle();
-  if (!bal || bal.balance < amount) throw new Error(`Saldo kurang. Butuh Rp${amount.toLocaleString("id-ID")}`);
-  await supabase.from("user_balances").update({ balance: bal.balance - amount }).eq("id", bal.id);
-}
 
 function totalItemsForSubs(subs: any[]) {
   let t = 0;
@@ -206,7 +200,10 @@ Deno.serve(async (req) => {
       }
       if (!plan) throw new Error("Paket tidak ditemukan");
 
-      await deductBalance(supabase, visitorId, applyEventDiscount(plan.price_idr, await getEventDiscountPct(supabase)).final); // diskon event global
+      const price = applyEventDiscount(plan.price_idr, await getEventDiscountPct(supabase)).final; // diskon event global
+      // Bayar Saldo: PIN wajib benar, potongan atomik.
+      const pay = await paySaldoWithPin(supabase, { visitorId, pin: body.pin, amount: price });
+      if (!pay.ok) return new Response(JSON.stringify(pay.body), { status: pay.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       const expires = new Date();
       expires.setDate(expires.getDate() + plan.duration_days);
 
@@ -222,7 +219,12 @@ Deno.serve(async (req) => {
       if (kind === "luckybox") insertData.effective_from = todayWIB();
 
       const { data: sub, error } = await supabase.from(table).insert(insertData).select().single();
-      if (error) throw new Error(error.message);
+      if (error) {
+        // Paket gagal dibuat: saldo dikembalikan.
+        await refundSaldo(supabase, pay, visitorId, `${plan.name} gagal diaktifkan`);
+        throw new Error("Paket gagal diaktifkan. Saldo kamu sudah dikembalikan.");
+      }
+      if (pay.charged > 0) await supabase.from("balance_transactions").insert({ visitor_id: pay.walletVisitorId || visitorId, type: "purchase", amount: pay.charged, description: `Beli ${plan.name} (${plan.duration_days} hari)` });
 
       let msg = `🎉 ${plan.name} aktif sampai ${expires.toLocaleDateString("id-ID")}`;
       if (kind === "luckybox") {

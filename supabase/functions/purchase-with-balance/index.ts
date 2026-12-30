@@ -330,8 +330,8 @@ Deno.serve(async (request) => {
     const { data: insertedTx, error: transactionError } = await admin.from("balance_transactions").insert(transactionRows).select("id, trx_id");
 
     if (transactionError) {
-      // Rollback balance
-      await admin.from("user_balances").update({ balance: balanceRow.balance }).eq("id", balanceRow.id);
+      // Kembalikan tepat sejumlah yang dipotong (bukan menimpa dengan angka lama, agar deposit yang masuk di sela-sela tidak hilang).
+      if (payFromMain > 0) await admin.rpc("consume_main_balance_only", { p_balance_id: balanceRow.id, p_amount: -payFromMain });
       if (payFromGame > 0 && gameBal) await admin.from("game_balance").update({ amount: gameAmount, total_spent: Number(gameBal.total_spent || 0) }).eq("id", gameBal.id);
       if ((transactionError as any).code === "23505") {
         return Response.json({ error: "Stok voucher baru saja terjual ke pembeli lain. Saldo tidak terpotong, silakan coba lagi." }, { status: 409, headers: corsHeaders });

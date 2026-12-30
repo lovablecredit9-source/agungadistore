@@ -399,6 +399,8 @@ Deno.serve(async (req) => {
 
     // Diskon membership (voucher / Lucky Bonus): dipesan dulu secara atomik (used_at IS NULL),
     // dilepas lagi jika pembayaran gagal. Diskon hanya dipakai sekali.
+    // Diskon event global dibaca di jalur pembelian sendiri (variabel di jalur daftar paket tidak terlihat di sini).
+    const eventPct = await getEventDiscountPct(admin);
     const { data: discRows } = await admin.from("streak_membership_discounts").select("id, discount_percent, expires_at, used_at").in("visitor_id", accountVisitors).is("used_at", null);
     let usedDiscount: MembershipDiscount | null = null;
     const candidate = pickBestDiscount((discRows || []) as MembershipDiscount[], Date.now());

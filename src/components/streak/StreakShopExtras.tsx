@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -56,7 +57,7 @@ export default function StreakShopExtras({ visitorId, onUpdate }: Props) {
   async function call(action: string, payload: any, key: string) {
     setBusy(key);
     try {
-      const { data: res } = await supabase.functions.invoke("streak-shop-extras", { body: { action, visitorId, ...payload } });
+      const { data: res } = await invokeWithPin("streak-shop-extras", { action, visitorId, ...payload });
       if (res?.error) toast({ title: "Gagal", description: res.error, variant: "destructive" });
       else if (res?.success) {
         if (action === "open_box" && res.reward) setReveal(res.reward);

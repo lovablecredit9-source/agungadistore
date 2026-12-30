@@ -34,6 +34,7 @@ import ChangeEmailPanel from "@/components/security/ChangeEmailPanel";
 import PinResetPanel from "@/components/security/PinResetPanel";
 import NotificationSettingsPanel from "@/components/security/NotificationSettingsPanel";
 import TurnstileWidget, { useCaptchaConfig } from "@/components/security/TurnstileWidget";
+import storeQris from "@/assets/store-qris.jpg";
 import { rememberDeviceToken } from "@/lib/deviceToken";
 import { TERMS_CONSENT_TEXT, TERMS_VERSION } from "@/lib/terms";
 import { accountSecurity } from "@/lib/accountSecurity";
@@ -213,7 +214,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleCapReset, setGoogleCapReset] = useState(0);
   const captchaBox = captchaOn && captcha?.siteKey
-    ? <TurnstileWidget siteKey={captcha.siteKey} onToken={setCaptchaToken} resetSignal={captchaReset} action="form" />
+    ? <TurnstileWidget siteKey={captcha.siteKey} onToken={setCaptchaToken} resetSignal={captchaReset} action="form" theme="dark" />
     : null;
   const [twoFaStatus, setTwoFaStatus] = useState<{ enabled: boolean; backupCount: number } | null>(null);
   const [twoFaCode, setTwoFaCode] = useState("");
@@ -1775,7 +1776,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     <div className={currentUser ? "" : "grid gap-5 lg:grid-cols-[1.1fr_1fr] lg:gap-8 lg:items-start max-w-6xl mx-auto w-full"}>
       {!currentUser && <WalletLanding />}
       <div id="balance-auth-form" className="scroll-mt-20 min-w-0">
-    <Card className="border border-primary/20 relative rounded-[24px] shadow-xl shadow-primary/5 bg-card/90 backdrop-blur animate-fade-in">
+    <Card className="dark border border-primary/25 relative rounded-[24px] shadow-xl shadow-primary/10 bg-card backdrop-blur animate-fade-in">
       {!currentUser && <div className="sr-only" aria-live="polite">{mode === "register" ? "Form daftar" : loginMethod === "code" ? "Form login dengan kode" : "Form login"}</div>}
       {twoFA && (
         <TwoFactorAuth
@@ -1821,7 +1822,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           </button>
         )}
         <div className="text-center">
-          <img src="/icons/icon-192.png" alt="Logo Agung Adi Store" width={56} height={56} className="mx-auto mb-3 h-14 w-14 rounded-2xl object-cover shadow-lg shadow-primary/25 ring-1 ring-primary/20" />
+          <img src={storeQris} alt="Logo QRIS Agung Adi Store" width={64} height={64} className="mx-auto mb-3 h-16 w-16 rounded-2xl bg-white object-cover shadow-lg shadow-primary/25 ring-1 ring-primary/25" />
           <h3 className="font-extrabold text-xl tracking-tight">
             {forgotOpen ? "Lupa Kata Sandi?" : mode === "register" ? "Buat Akun Baru" : "Selamat Datang Kembali"}
           </h3>
@@ -1951,22 +1952,6 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           </div>
         )}
 
-        {!verifyEmail && !forgotOpen && (
-          <div className="space-y-3">
-            <Button type="button" variant="outline" className="h-11 w-full gap-2 rounded-2xl text-sm font-bold" onClick={handleGoogle} disabled={loading || googleBusy}>
-              <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.7V6.6h-4a12 12 0 0 0 0 10.8l4-3z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.6l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
-              {mode === "register" ? "Daftar dengan Google" : "Lanjutkan dengan Google"}
-            </Button>
-            {googleChallenge && captchaOn && captcha?.siteKey && (
-              <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3 animate-fade-in" data-testid="google-challenge">
-                <p className="text-[11px] leading-snug text-muted-foreground">Selesaikan verifikasi ini, lalu kamu langsung diarahkan ke Google.</p>
-                <TurnstileWidget siteKey={captcha.siteKey} onToken={handleGoogleToken} resetSignal={googleCapReset} action="google" />
-                <button type="button" className="min-h-8 w-full text-xs font-bold text-muted-foreground hover:text-foreground" onClick={() => setGoogleChallenge(false)} disabled={googleBusy}>{googleBusy ? "Membuka Google..." : "Batal"}</button>
-              </div>
-            )}
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground"><span className="h-px flex-1 bg-border" /> atau pakai email <span className="h-px flex-1 bg-border" /></div>
-          </div>
-        )}
 
         <div className={verifyEmail || forgotOpen ? "hidden" : "space-y-3"}>
           {/* Tab toggle: Login Manual vs Login Kode (selalu terlihat) */}
@@ -2114,13 +2099,6 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                   <><LogIn className="w-4 h-4" /> Masuk</>
                 )}
               </Button>
-              {mode === "login" && (
-                <div className="space-y-1 rounded-2xl border border-primary/15 bg-primary/5 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-                  <p className="font-extrabold tracking-wide text-foreground">🛡️ KEAMANAN AKUN</p>
-                  <p>🔐 Akun kamu dilengkapi perlindungan keamanan berlapis.</p>
-                  <p>✨ Rekomendasi: Aktifkan Verifikasi Dua Langkah setelah login untuk perlindungan tambahan.</p>
-                </div>
-              )}
             </>
           )}
 
@@ -2169,6 +2147,22 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
             </div>
           )}
 
+          {/* Login Google berada di bawah form manual/kode */}
+          <div className="space-y-3" data-testid="google-login-block">
+            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground"><span className="h-px flex-1 bg-border" /> Atau lanjutkan dengan <span className="h-px flex-1 bg-border" /></div>
+            <Button type="button" variant="outline" className="h-11 w-full gap-2 rounded-2xl text-sm font-bold" onClick={handleGoogle} disabled={loading || googleBusy}>
+              <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.7V6.6h-4a12 12 0 0 0 0 10.8l4-3z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.6l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
+              {mode === "register" ? "Daftar dengan Google" : "Lanjutkan dengan Google"}
+            </Button>
+            {googleChallenge && captchaOn && captcha?.siteKey && (
+              <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3 animate-fade-in" data-testid="google-challenge">
+                <p className="text-[11px] leading-snug text-muted-foreground">Selesaikan verifikasi ini, lalu kamu langsung diarahkan ke Google.</p>
+                <TurnstileWidget siteKey={captcha.siteKey} onToken={handleGoogleToken} resetSignal={googleCapReset} action="google" theme="dark" />
+                <button type="button" className="min-h-8 w-full text-xs font-bold text-muted-foreground hover:text-foreground" onClick={() => setGoogleChallenge(false)} disabled={googleBusy}>{googleBusy ? "Membuka Google..." : "Batal"}</button>
+              </div>
+            )}
+          </div>
+
           <div className="text-center">
             {mode === "login" ? (
               <p className="text-xs text-muted-foreground">
@@ -2188,6 +2182,9 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
             <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
               Dengan masuk, mendaftar, atau melanjutkan dengan Google, kamu menyetujui <Link to="/syarat-ketentuan" target="_blank" rel="noopener" className="font-semibold text-primary underline-offset-2 hover:underline">Syarat dan Ketentuan</Link> AGUNG ADI STORE.
             </p>
+            {mode === "login" && (
+              <p className="mt-2 text-[11px] leading-snug text-muted-foreground">🛡️ <span className="font-bold text-foreground">Keamanan akun:</span> perlindungan berlapis aktif. Disarankan mengaktifkan Verifikasi Dua Langkah setelah login.</p>
+            )}
           </div>
         </div>
 

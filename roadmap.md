@@ -164,3 +164,12 @@
 - [ ] Uji pembelian sungguhan per fitur (Streak, Fire Pass, Lucky Draw, dll.) dengan akun bersaldo: yang diuji baru catatan Gem/Kredit uji
 - [ ] Pemulihan akun bila kehilangan authenticator DAN kode cadangan: belum ada alur khusus (saat ini lewat admin)
 - [ ] Bot WhatsApp sedang mati sejak 6 Nov 2026: kode WA tidak terkirim sampai bot dinyalakan
+
+## Audit V4 (30 Des 2026)
+- [x] Membership gagal dibeli (`eventPct` di luar jangkauan) dan Mega Bundle Mystery Shop (`addLuckyDrawTicket` hilang): diperbaiki, diuji akun uji
+- [x] 7 fitur memotong Saldo tanpa PIN (Fire Pass, Streak Pass, Server Luck, Power Pack, Membership Extras, Flash Sale Streak, Mystery Box/Lelang): PIN wajib + potongan atomik + dialog PIN bersama
+- [x] Email pembelian tidak terantre untuk catatan bernominal positif; email deposit ganda; log tindakan admin untuk deposit & koreksi saldo
+- [x] Login: Google di bawah form, logo QRIS toko, kartu ungu gelap
+- [ ] Menunggu pemilik: Publish (dialog PIN belum ada di situs tayang), hostname pratinjau di Cloudflare Turnstile, konfirmasi logo
+- [ ] Belum diuji: login Google sampai selesai, checkout seller, Sewa Bot, APK Premium, slot WA, kirim Confess berbayar, pembelian lewat bot WA/Telegram, semua tombol admin lain
+- [ ] Belum dikerjakan: batas percobaan PIN di jalur pembelian, pemeriksaan pemilik pada `manage-pin` create, login GitHub (tidak tersedia)

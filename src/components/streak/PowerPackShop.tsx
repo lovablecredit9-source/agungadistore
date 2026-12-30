@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -172,9 +173,7 @@ export default function PowerPackShop({ visitorId, onUpdate, compact = false }: 
   async function purchase(packId: string) {
     setBusy(`buy-${packId}`);
     try {
-      const { data, error } = await supabase.functions.invoke("power-pack", {
-        body: { action: "purchase", visitorId, packId },
-      });
+      const { data, error } = await invokeWithPin("power-pack", { action: "purchase", visitorId, packId });
       if (error || data?.error) {
         toast({ title: "Gagal", description: data?.error || error?.message || "Terjadi kesalahan", variant: "destructive" });
         return;

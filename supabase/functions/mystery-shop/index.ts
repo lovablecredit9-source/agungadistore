@@ -78,6 +78,12 @@ const CATALOG = [
   { code: "bundle_mega", label: "🚀 MEGA BUNDLE (Semua Tiket x100 + 500k Koin + 1k Badge)", reward_type: "bundle_mega", reward_value: 1, gems: 15000, coins: 400000 },
 ];
 
+async function addLuckyDrawTicket(admin: any, visitorId: string, amount: number) {
+  const { data: row } = await admin.from("lucky_draw_tickets").select("*").eq("visitor_id", visitorId).maybeSingle();
+  if (row) await admin.from("lucky_draw_tickets").update({ ticket_count: Number(row.ticket_count || 0) + amount, total_purchased: Number(row.total_purchased || 0) + amount }).eq("id", row.id);
+  else await admin.from("lucky_draw_tickets").insert({ visitor_id: visitorId, ticket_count: amount, total_purchased: amount });
+}
+
 // Helper to handle the new mega bundle
 async function applyRewardBatch8(admin: any, visitorId: string, type: string, value: number, label: string) {
     if (type === "bundle_mega") {

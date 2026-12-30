@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, type ReactElement } from "react";
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -84,9 +85,7 @@ export default function StreakFlashSaleHub({ visitorId, onUpdate, compact = fals
   async function buy(deal: any, currency: "coins" | "gems" | "balance") {
     setBusy(`${deal.id}-${currency}`);
     try {
-      const { data: res } = await supabase.functions.invoke("streak-flash-sale", {
-        body: { action: "purchase", visitorId, dealId: deal.id, currency },
-      });
+      const { data: res } = await invokeWithPin("streak-flash-sale", { action: "purchase", visitorId, dealId: deal.id, currency });
       if (res?.error) toast({ title: "Gagal beli", description: res.error, variant: "destructive" });
       else if (res?.success) {
         toast({ title: `🎉 ${deal.name}`, description: res.rewardSummary });

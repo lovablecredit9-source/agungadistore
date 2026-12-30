@@ -18,6 +18,7 @@ import DiamondRoyale from "./pages/DiamondRoyale.tsx";
 import LuckyRoyaleHub from "./pages/LuckyRoyaleHub.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 import Terms from "./pages/Terms.tsx";
+import PinPromptHost from "@/components/security/PinPromptHost";
 
 const queryClient = new QueryClient();
 
@@ -27,6 +28,7 @@ const App = () => (
       <TooltipProvider>
         <Toaster />
         <Sonner />
+        <PinPromptHost />
         <AutoTranslate />
         <NetworkStatus />
         <BrowserRouter>

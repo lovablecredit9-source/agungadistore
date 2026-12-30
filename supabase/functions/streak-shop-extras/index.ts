@@ -1,3 +1,4 @@
+import { paySaldoWithPin } from "../_shared/saldo-pay.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
@@ -54,7 +55,8 @@ async function getBalance(admin: any, visitorId: string) {
   return bal;
 }
 
-async function deductCost(admin: any, visitorId: string, method: string, amount: number, desc: string) {
+// Mengembalikan null bila berhasil, teks error, atau objek jawaban (mis. PIN diperlukan) untuk dikirim apa adanya.
+async function deductCost(admin: any, visitorId: string, method: string, amount: number, desc: string, pin?: unknown): Promise<string | Record<string, unknown> | null> {
   if (amount <= 0) return null;
   if (method === "coin") {
     const s = await getStreak(admin, visitorId);
@@ -73,11 +75,10 @@ async function deductCost(admin: any, visitorId: string, method: string, amount:
     return null;
   }
   if (method === "balance") {
-    const bal = await getBalance(admin, visitorId);
-    if (!bal) return "Belum login akun saldo";
-    if (bal.balance < amount) return `Saldo kurang. Butuh Rp${amount}`;
-    await admin.from("user_balances").update({ balance: bal.balance - amount }).eq("id", bal.id);
-    await admin.from("balance_transactions").insert({ visitor_id: visitorId, amount: -amount, type: "purchase", description: desc });
+    // Bayar Saldo: PIN wajib benar, potongan atomik.
+    const pay = await paySaldoWithPin(admin, { visitorId, pin, amount });
+    if (!pay.ok) return pay.body;
+    await admin.from("balance_transactions").insert({ visitor_id: pay.walletVisitorId || visitorId, amount: -amount, type: "purchase", description: desc });
     return null;
   }
   if (method === "free") return null;
@@ -227,8 +228,8 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: "Box ini tidak gratis" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
 
-      const err = await deductCost(admin, visitorId, paymentMethod, cost, `Mystery Box: ${box.name}`);
-      if (err) return new Response(JSON.stringify({ error: err }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const err = await deductCost(admin, visitorId, paymentMethod, cost, `Mystery Box: ${box.name}`, body.pin);
+      if (err) return new Response(JSON.stringify(typeof err === "string" ? { error: err } : err), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
       const pool = Array.isArray(box.reward_pool) ? box.reward_pool : [];
       if (!pool.length) return new Response(JSON.stringify({ error: "Reward pool kosong" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -263,8 +264,8 @@ Deno.serve(async (req) => {
       const minBid = Math.max(auction.starting_bid, auction.current_bid + auction.min_increment);
       if (bidAmount < minBid) return new Response(JSON.stringify({ error: `Bid minimal ${minBid}` }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-      const err = await deductCost(admin, visitorId, auction.bid_currency, bidAmount, `Bid: ${auction.name}`);
-      if (err) return new Response(JSON.stringify({ error: err }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const err = await deductCost(admin, visitorId, auction.bid_currency, bidAmount, `Bid: ${auction.name}`, body.pin);
+      if (err) return new Response(JSON.stringify(typeof err === "string" ? { error: err } : err), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
       // Refund previous winner
       if (auction.current_winner_visitor_id && auction.current_bid > 0) {

@@ -1,3 +1,4 @@
+import { paySaldoWithPin, refundSaldo } from "../_shared/saldo-pay.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
@@ -133,15 +134,9 @@ Deno.serve(async (req) => {
 
       const packPrice = applyEventDiscount(Number(pack.price_idr), await getEventDiscountPct(supabase)).final; // diskon event global
       // Check & deduct balance
-      const { data: gp } = await supabase.from("game_profiles").select("user_balance_id").eq("visitor_id", visitorId).maybeSingle();
-      if (!gp?.user_balance_id) {
-        return new Response(JSON.stringify({ error: "Login akun saldo dulu untuk pembelian" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      }
-      const { data: bal } = await supabase.from("user_balances").select("id, balance").eq("id", gp.user_balance_id).maybeSingle();
-      if (!bal || bal.balance < packPrice) {
-        return new Response(JSON.stringify({ error: `Saldo tidak cukup. Butuh Rp${packPrice.toLocaleString("id-ID")}` }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      }
-      await supabase.from("user_balances").update({ balance: bal.balance - packPrice }).eq("id", bal.id);
+      // Bayar Saldo: PIN wajib benar, potongan atomik.
+      const pay = await paySaldoWithPin(supabase, { visitorId, pin: body.pin, amount: packPrice });
+      if (!pay.ok) return new Response(JSON.stringify(pay.body), { status: pay.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
       // Cek apakah ada subscription aktif untuk pack yang sama → extend (perpanjang) durasinya
       const nowIso = new Date().toISOString();
@@ -180,6 +175,12 @@ Deno.serve(async (req) => {
         }).select().single();
         sub = created;
       }
+      if (!sub) {
+        // Paket gagal dibuat: saldo dikembalikan.
+        await refundSaldo(supabase, pay, visitorId, `${pack.name} gagal diaktifkan`);
+        return new Response(JSON.stringify({ error: "Paket gagal diaktifkan. Saldo kamu sudah dikembalikan." }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      if (pay.charged > 0) await supabase.from("balance_transactions").insert({ visitor_id: pay.walletVisitorId || visitorId, type: "purchase", amount: pay.charged, description: `Beli Power Pack ${pack.name}` });
 
       // Instant rewards
       const { data: items } = await supabase.from("streak_power_pack_items").select("*").eq("is_active", true);

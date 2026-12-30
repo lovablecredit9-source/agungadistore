@@ -1,3 +1,4 @@
+import { paySaldoWithPin } from "../_shared/saldo-pay.ts";
 // deno-lint-ignore-file no-explicit-any
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -104,30 +105,14 @@ Deno.serve(async (req) => {
 
       // Bayar: ambil dari Saldo IN (game_balance) dulu jika auto, lalu Saldo Utama
       const price = applyEventDiscount(durDef.price, await getEventDiscountPct(supabase)).final; // diskon event global
-      const { data: gb } = await supabase.from("game_balance").select("id, amount, total_spent").eq("visitor_id", visitorId).maybeSingle();
-      const { data: ub } = await supabase.from("user_balances").select("id, balance").eq("visitor_id", visitorId).maybeSingle();
-      const gameAmt = gb?.amount || 0;
-      const mainAmt = ub?.balance || 0;
-
       // Saldo IN (game_balance) hanya untuk produk toko. Server Luck wajib Saldo Utama.
-      let payFromGame = 0, payFromMain = 0;
-      if (mainAmt < price) return new Response(JSON.stringify({ error: "Saldo Utama tidak cukup. Saldo IN tidak bisa dipakai untuk fitur ini." }), { status: 400, headers: corsHeaders });
-      payFromMain = price;
-
-      if (payFromGame > 0 && gb) {
-        await supabase.from("game_balance").update({
-          amount: gameAmt - payFromGame,
-          total_spent: (gb.total_spent || 0) + payFromGame,
-        }).eq("id", gb.id);
-        await supabase.from("game_balance_transactions").insert({
-          visitor_id: visitorId, amount: -payFromGame, type: "luck_buy",
-          description: `Server Luck ${tierDef.name} ${hours}j`,
-        });
-      }
-      if (payFromMain > 0 && ub) {
-        await supabase.from("user_balances").update({ balance: mainAmt - payFromMain }).eq("id", ub.id);
+      // Bayar Saldo: PIN wajib benar, potongan atomik.
+      const pay = await paySaldoWithPin(supabase, { visitorId, pin: body.pin, amount: price });
+      if (!pay.ok) return new Response(JSON.stringify(pay.body), { status: pay.status, headers: corsHeaders });
+      const payFromGame = 0, payFromMain = pay.charged;
+      if (payFromMain > 0) {
         await supabase.from("balance_transactions").insert({
-          visitor_id: visitorId, amount: -payFromMain, type: "luck_buy",
+          visitor_id: pay.walletVisitorId || visitorId, amount: -payFromMain, type: "luck_buy",
           description: `Server Luck ${tierDef.name} ${hours}j`,
         });
       }

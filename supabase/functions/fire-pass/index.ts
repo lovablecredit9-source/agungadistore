@@ -1,3 +1,4 @@
+import { paySaldoWithPin } from "../_shared/saldo-pay.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isAdminRequest, forbidden } from "../_shared/admin.ts";
@@ -512,10 +513,10 @@ Deno.serve(async (req) => {
         if (!gp || (gp.gems || 0) < pGems) return Response.json({ error: `Butuh ${pGems} 💎` }, { status: 400, headers: corsHeaders });
         await admin.from("game_profiles").update({ gems: gp.gems - pGems }).eq("id", gp.id);
       } else {
-        const { data: bal } = await admin.from("user_balances").select("id, balance").eq("id", progress.user_balance_id).maybeSingle();
-        if (!bal || (bal.balance || 0) < pSaldo) return Response.json({ error: `Saldo IN tidak cukup (butuh Rp ${pSaldo.toLocaleString("id-ID")})` }, { status: 400, headers: corsHeaders });
-        await admin.rpc("consume_main_balance_only", { p_balance_id: bal.id, p_amount: pSaldo });
-        await admin.from("balance_transactions").insert({ visitor_id: visitorId, amount: -pSaldo, type: "fire_pass_premium", description: `Fire Pass Premium ${season.name}` });
+        // Bayar Saldo: PIN wajib benar, potongan atomik.
+        const pay = await paySaldoWithPin(admin, { visitorId, pin: body.pin, amount: pSaldo, balanceId: progress.user_balance_id });
+        if (!pay.ok) return Response.json(pay.body, { status: pay.status, headers: corsHeaders });
+        await admin.from("balance_transactions").insert({ visitor_id: pay.walletVisitorId || visitorId, amount: -pSaldo, type: "fire_pass_premium", description: `Fire Pass Premium ${season.name}` });
       }
 
       await admin.from("fire_pass_progress").update({ is_premium: true, premium_activated_at: new Date().toISOString() }).eq("id", progress.id);
@@ -543,10 +544,9 @@ Deno.serve(async (req) => {
         if (!gp || (gp.gems || 0) < priceGems) return Response.json({ error: `Butuh ${priceGems} 💎` }, { status: 400, headers: corsHeaders });
         await admin.from("game_profiles").update({ gems: gp.gems - priceGems }).eq("id", gp.id);
       } else {
-        const { data: bal } = await admin.from("user_balances").select("id, balance").eq("id", progress.user_balance_id).maybeSingle();
-        if (!bal || (bal.balance || 0) < priceSaldo) return Response.json({ error: `Saldo IN tidak cukup (butuh Rp ${priceSaldo.toLocaleString("id-ID")})` }, { status: 400, headers: corsHeaders });
-        await admin.rpc("consume_main_balance_only", { p_balance_id: bal.id, p_amount: priceSaldo });
-        await admin.from("balance_transactions").insert({ visitor_id: visitorId, amount: -priceSaldo, type: "fire_pass_pro_missions", description: `Fire Pass Misi PRO 30 hari` });
+        const pay = await paySaldoWithPin(admin, { visitorId, pin: body.pin, amount: priceSaldo, balanceId: progress.user_balance_id });
+        if (!pay.ok) return Response.json(pay.body, { status: pay.status, headers: corsHeaders });
+        await admin.from("balance_transactions").insert({ visitor_id: pay.walletVisitorId || visitorId, amount: -priceSaldo, type: "fire_pass_pro_missions", description: `Fire Pass Misi PRO 30 hari` });
       }
 
       const currentUntil = progress.pro_missions_until ? new Date(progress.pro_missions_until).getTime() : 0;

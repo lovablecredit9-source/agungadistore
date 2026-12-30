@@ -246,6 +246,20 @@
       "when": 1798597726227,
       "tag": "0034_txmail_seller_events",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798608191275,
+      "tag": "0035_txmail_purchase_positive_amount",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798608887095,
+      "tag": "0036_admin_audit_and_txmail_dedupe",
+      "breakpoints": true
     }
   ]
 }

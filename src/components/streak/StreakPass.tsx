@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { supabase } from "@/integrations/supabase/client";
 import { motion } from "framer-motion";
 import { Crown, Loader2, Lock, Check, Sparkles, Gem } from "lucide-react";
@@ -89,9 +90,7 @@ export default function StreakPass({ visitorId, onUpdate }: Props) {
   const buyPremium = async () => {
     setBusy(true);
     try {
-      const { data, error } = await supabase.functions.invoke("streak-pass?action=buy_premium", {
-        body: { visitorId },
-      });
+      const { data, error } = await invokeWithPin("streak-pass?action=buy_premium", { visitorId });
       if (error) throw error;
       if ((data as any)?.error) throw new Error((data as any).error);
       toast({ title: "💎 Premium Aktif!", description: "Selamat menikmati hadiah premium!" });

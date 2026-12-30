@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -123,7 +124,7 @@ export default function FirePassTab({ visitorId }: FirePassTabProps) {
   const buyPremium = async (method: "saldo" | "gems") => {
     setBuying(true);
     try {
-      const { data, error } = await supabase.functions.invoke("fire-pass", { body: { action: "buy_premium", visitorId, method } });
+      const { data, error } = await invokeWithPin("fire-pass", { action: "buy_premium", visitorId, method });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       toast({ title: "🔥 Premium aktif!" });
       load();
@@ -134,7 +135,7 @@ export default function FirePassTab({ visitorId }: FirePassTabProps) {
   const buyProMissions = async (method: "saldo" | "gems") => {
     setBuying(true);
     try {
-      const { data, error } = await supabase.functions.invoke("fire-pass", { body: { action: "buy_pro_missions", visitorId, method } });
+      const { data, error } = await invokeWithPin("fire-pass", { action: "buy_pro_missions", visitorId, method });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       toast({ title: "🔮 Misi PRO aktif 30 hari!" });
       load();

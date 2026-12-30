@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { motion } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -82,9 +83,7 @@ export function ServerLuckCard({ visitorId }: { visitorId: string | null }) {
   const buy = async (tier: number, hours: number) => {
     const key = `${tier}-${hours}`;
     setBuying(key);
-    const { data, error } = await supabase.functions.invoke("server-luck", {
-      body: { action: "buy", visitorId, tier, hours, paymentSource: "auto" },
-    });
+    const { data, error } = await invokeWithPin("server-luck", { action: "buy", visitorId, tier, hours, paymentSource: "auto" });
     setBuying(null);
     if (error || data?.error) {
       return toast({ title: "Gagal", description: data?.error || "Coba lagi", variant: "destructive" });

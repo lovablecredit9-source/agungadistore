@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -74,7 +75,7 @@ export default function MembershipExtrasShop({ visitorId, kind, onUpdate }: Prop
   async function purchase(tier: string, key: string) {
     setBusy(key);
     try {
-      const { data: res } = await supabase.functions.invoke("membership-extras", { body: { action: "purchase", visitorId, kind, tier } });
+      const { data: res } = await invokeWithPin("membership-extras", { action: "purchase", visitorId, kind, tier });
       if (res?.error) toast({ title: "Gagal", description: res.error, variant: "destructive" });
       else if (res?.success) {
         toast({ title: "🎉 Berhasil!", description: res.message });

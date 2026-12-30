@@ -1,3 +1,4 @@
+import { paySaldoWithPin } from "../_shared/saldo-pay.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isAdminRequest, forbidden } from "../_shared/admin.ts";
@@ -134,16 +135,11 @@ Deno.serve(async (req) => {
         });
       } else if (currency === "balance") {
         // Saldo IN — wajib login akun balance
-        const { data: ub } = await admin.from("balance_login_history").select("user_balance_id")
-          .eq("visitor_id", visitorId).order("logged_in_at", { ascending: false }).limit(1).maybeSingle();
-        if (!ub?.user_balance_id) return Response.json({ error: "Login akun saldo dulu untuk bayar dengan Saldo IN" }, { status: 400, headers: corsHeaders });
-        const { data: bal } = await admin.from("user_balances").select("id, balance").eq("id", ub.user_balance_id).maybeSingle();
-        if (!bal || bal.balance < price) {
-          return Response.json({ error: `Saldo IN kurang. Butuh Rp${price.toLocaleString("id-ID")}, kamu punya Rp${((bal?.balance || 0) + (bal?.bonus_balance || 0)).toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
-        }
-        await admin.from("user_balances").update({ balance: bal.balance - price }).eq("id", bal.id);
+        // Bayar Saldo: PIN wajib benar, potongan atomik.
+        const pay = await paySaldoWithPin(admin, { visitorId, pin: body.pin, amount: price });
+        if (!pay.ok) return Response.json(pay.body, { status: pay.status, headers: corsHeaders });
         await admin.from("balance_transactions").insert({
-          user_balance_id: bal.id, amount: -price, type: "flash_sale",
+          visitor_id: pay.walletVisitorId || visitorId, amount: -price, type: "flash_sale",
           description: `Flash Sale: ${deal.name}`,
         });
       }

@@ -1,3 +1,4 @@
+import { paySaldoWithPin } from "../_shared/saldo-pay.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 
@@ -118,7 +119,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "buy_premium") {
-      const { visitorId } = await req.json();
+      const { visitorId, pin } = await req.json();
       if (!visitorId) return Response.json({ error: "visitorId required" }, { status: 400, headers: corsHeaders });
       const season = await getActiveSeason(admin);
       if (!season) return Response.json({ error: "Tidak ada season aktif" }, { status: 404, headers: corsHeaders });
@@ -128,15 +129,11 @@ Deno.serve(async (req) => {
 
       const premiumPrice = applyEventDiscount(Number(season.premium_price), await getEventDiscountPct(admin)).final; // diskon event global
       // Check balance
-      const { data: balance } = await admin.from("user_balances").select("*").eq("visitor_id", visitorId).maybeSingle();
-      if (!balance) return Response.json({ error: "Login dulu untuk membeli Premium" }, { status: 401, headers: corsHeaders });
-      if ((balance.balance || 0) < premiumPrice) {
-        return Response.json({ error: `Saldo tidak cukup. Butuh Rp${premiumPrice.toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
-      }
-
-      await admin.from("user_balances").update({ balance: balance.balance - premiumPrice }).eq("id", balance.id);
+      // Bayar Saldo: PIN wajib benar, potongan atomik.
+      const pay = await paySaldoWithPin(admin, { visitorId, pin, amount: premiumPrice });
+      if (!pay.ok) return Response.json(pay.body, { status: pay.status, headers: corsHeaders });
       await admin.from("balance_transactions").insert({
-        visitor_id: visitorId,
+        visitor_id: pay.walletVisitorId || visitorId,
         amount: -premiumPrice,
         type: "streak_pass_premium",
         description: `Streak Pass Premium - ${season.name}`,
