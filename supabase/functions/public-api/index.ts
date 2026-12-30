@@ -672,9 +672,8 @@ Deno.serve(async (req) => {
         const hashHex = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, "0")).join("");
         if (hashHex !== user.password_hash) return new Response(JSON.stringify({ error: "Password salah" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-        // 2FA wajib: login lewat bot tidak boleh melewati verifikasi dua langkah.
-        if (!user.totp_enabled) return new Response(JSON.stringify({ error: "2FA wajib. Aktifkan Google Authenticator di website (Saldo → Profil → Keamanan), lalu login lagi.", code: "mfa_setup_required" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-        {
+        // 2FA opsional: kode hanya diminta bila akun sudah mengaktifkannya (bot tidak boleh melewatinya).
+        if (user.totp_enabled) {
           const totpCode = String(body.totp_code ?? body.totpCode ?? "").trim();
           if (!totpCode) return new Response(JSON.stringify({ error: "Akun ini memakai 2FA. Kirim kode authenticator (totp_code) atau kode cadangan.", code: "need_totp", needTotp: true }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
           const mv = await verifyMfa(supabase, user, totpCode);

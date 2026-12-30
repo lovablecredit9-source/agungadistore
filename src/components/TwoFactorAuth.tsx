@@ -84,14 +84,14 @@ export default function TwoFactorAuth({ stage, otpauth, secret, backupCodes, loa
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-pink-200/60 bg-background p-5 shadow-xl">
-        <div className="mb-4 flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-500 text-white">
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Verifikasi 2 Langkah">
+      <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-t-3xl border border-primary/20 bg-background p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-accent text-primary-foreground">
             <ShieldCheck className="h-5 w-5" />
           </div>
-          <div>
-            <p className="text-base font-bold text-foreground">
+          <div className="min-w-0">
+            <p className="text-base font-extrabold text-foreground">
               {stage === "setup" ? "Aktifkan Verifikasi 2 Langkah" : "Verifikasi 2 Langkah"}
             </p>
             <p className="text-[11px] text-muted-foreground">Google Authenticator / Authy</p>
@@ -100,15 +100,12 @@ export default function TwoFactorAuth({ stage, otpauth, secret, backupCodes, loa
 
         {stage === "setup" ? (
           <div className="space-y-4">
-            <p className="rounded-lg bg-amber-50 p-2 text-[11px] text-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
-              🔐 <b>2FA wajib</b> untuk melindungi akun dan saldo kamu. Akses saldo dibuka setelah aktivasi selesai.
-            </p>
             <p className="text-xs text-muted-foreground">
               Scan barcode ini di aplikasi <b>Google Authenticator</b>, lalu masukkan 6 digit kode yang muncul.
             </p>
             <div className="flex flex-col items-center gap-3">
               <div className="rounded-xl bg-white p-3 shadow-sm">
-                {qr ? <img src={qr} alt="Barcode 2FA" className="h-44 w-44" /> : <div className="h-44 w-44 animate-pulse rounded bg-muted" />}
+                {qr ? <img src={qr} alt="Barcode 2FA" className="h-48 w-48" /> : <div className="h-48 w-48 animate-pulse rounded bg-muted" />}
               </div>
               <div className="flex flex-wrap justify-center gap-1.5">
                 {COLOR_VARIANTS.map((c, i) => (
@@ -131,7 +128,7 @@ export default function TwoFactorAuth({ stage, otpauth, secret, backupCodes, loa
               <div className="rounded-lg bg-secondary/60 p-2.5">
                 <p className="text-[11px] text-muted-foreground">Atau masukkan kunci manual:</p>
                 <div className="flex items-center gap-2">
-                  <code className="flex-1 break-all font-mono text-xs font-bold text-pink-600 dark:text-pink-400">{secret}</code>
+                  <code className="flex-1 break-all font-mono text-xs font-bold text-primary">{secret}</code>
                   <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={copySecret}>
                     {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   </Button>
@@ -185,7 +182,7 @@ export default function TwoFactorAuth({ stage, otpauth, secret, backupCodes, loa
                 onClick={() => onSubmitCode(code)}
                 disabled={loading || code.length !== 6 || (!!backupCodes?.length && !savedConfirmed)}
               >
-                {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Aktifkan & Masuk"}
+                {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Aktifkan"}
               </Button>
             </div>
           </div>

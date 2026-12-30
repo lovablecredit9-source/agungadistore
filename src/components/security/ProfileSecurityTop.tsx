@@ -42,12 +42,12 @@ export default function ProfileSecurityTop(props: {
         { key: "code", icon: QrCode, title: "Kode & Barcode Login", subtitle: "Login perangkat lain dengan kode sekali pakai", onClick: props.onToggleCode, disabled: banned, tone: "accent", active: open.code },
       ]} />
       {summary && !summary.twoFaEnabled && (
-        <div role="alert" className="flex items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-3">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />
+        <div className="flex items-start gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-3">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-foreground">2FA wajib diaktifkan</p>
-            <p className="text-[11px] text-muted-foreground">Tanpa 2FA, saldo dan transaksi diblokir oleh server.</p>
-            {props.onOpen2fa && <button type="button" onClick={props.onOpen2fa} className="mt-2 min-h-9 rounded-xl bg-destructive px-3 text-xs font-semibold text-destructive-foreground">Aktifkan 2FA sekarang</button>}
+            <p className="text-xs font-bold text-foreground">Verifikasi Dua Langkah: belum diaktifkan</p>
+            <p className="text-[11px] text-muted-foreground">Opsional. Jika aktif, login meminta kode Google Authenticator sehingga akun lebih aman.</p>
+            {props.onOpen2fa && <button type="button" onClick={props.onOpen2fa} className="mt-2 min-h-9 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground">Aktifkan 2FA</button>}
           </div>
         </div>
       )}

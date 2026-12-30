@@ -16184,6 +16184,58 @@ export type Database = {
         }
         Relationships: []
       }
+      transaction_email_outbox: {
+        Row: {
+          attempts: number
+          audience: string
+          created_at: string
+          event: string
+          event_key: string
+          gmail_message_id: string | null
+          id: string
+          last_error: string | null
+          payload: NonNullable<Json>
+          recipient: string | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          visitor_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          audience: string
+          created_at?: string
+          event: string
+          event_key: string
+          gmail_message_id?: string | null
+          id?: string
+          last_error?: string | null
+          payload?: NonNullable<Json>
+          recipient?: string | null
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          visitor_id?: string | null
+        }
+        Update: {
+          attempts?: number
+          audience?: string
+          created_at?: string
+          event?: string
+          event_key?: string
+          gmail_message_id?: string | null
+          id?: string
+          last_error?: string | null
+          payload?: NonNullable<Json>
+          recipient?: string | null
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          visitor_id?: string | null
+        }
+        Relationships: []
+      }
       user_balances: {
         Row: {
           auth_user_id: string | null
@@ -18611,6 +18663,42 @@ export type Database = {
         Args: { p_visitor_id: string }
         Returns: undefined
       }
+      txmail_claim: {
+        Args: { p_limit?: number }
+        Returns: {
+          attempts: number
+          audience: string
+          created_at: string
+          event: string
+          event_key: string
+          gmail_message_id: string | null
+          id: string
+          last_error: string | null
+          payload: NonNullable<Json>
+          recipient: string | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          visitor_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "transaction_email_outbox"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      txmail_enqueue: {
+        Args: {
+          p_audience: string
+          p_event: string
+          p_key: string
+          p_payload: Json
+          p_visitor: string
+        }
+        Returns: undefined
+      }
+      txmail_kick: { Args: Record<PropertyKey, never>; Returns: undefined }
       verify_account_pin: {
         Args: { p_pin: string; p_visitor_id: string }
         Returns: string

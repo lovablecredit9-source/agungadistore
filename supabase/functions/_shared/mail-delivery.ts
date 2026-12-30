@@ -3,7 +3,7 @@
 // Tidak ada status "masuk Inbox": Gmail tidak pernah memberi tahu hal itu, jadi tidak boleh diklaim.
 import { checkGmailDelivery, sendViaGmail, type MailResult } from "./security-mail.ts";
 
-export type MailKind = "otp" | "reset" | "security";
+export type MailKind = "otp" | "reset" | "security" | "transaction";
 export type DeliveryStatus = "failed" | "accepted" | "sent" | "bounced";
 export type TrackedMail = MailResult & { logId?: string; status: DeliveryStatus };
 

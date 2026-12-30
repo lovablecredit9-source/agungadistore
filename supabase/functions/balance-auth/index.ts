@@ -139,7 +139,6 @@ async function mfaDenied(admin: ReturnType<typeof createClient>, row: { id: stri
   return Response.json({ error: `Kode 2FA / kode cadangan salah. Sisa percobaan: ${left}.`, attemptsLeft: left }, { status: 401, headers: corsHeaders });
 }
 
-const MFA_SETUP_MSG = "Keamanan akun: 2FA wajib diaktifkan. Login dengan email/username & sandi, lalu aktifkan Google Authenticator.";
 
 // ===== Proteksi brute-force login (sederhana untuk user, ketat untuk penyerang) =====
 const LOGIN_MAX_FAIL = 5;          // 5 kali salah
@@ -507,22 +506,14 @@ Deno.serve(async (request) => {
         const { data: clash } = await admin.from("user_balances").select("id").ilike("email", authEmail.replace(/[\\%_]/g, "\\$&")).neq("id", row.id).limit(1).maybeSingle();
         if (!clash) { await admin.from("user_balances").update({ email: authEmail }).eq("id", row.id); row.email = authEmail; }
       }
-      // 2FA wajib: akun login tanpa 2FA harus mengaktifkannya dulu; yang sudah aktif harus memasukkan kode.
-      const mfaCode = normalizeMfaCode(payload.totpCode);
+      // 2FA opsional: hanya akun yang sudah mengaktifkannya yang diminta kode; akun lain langsung masuk.
       if (row.totp_enabled) {
+        const mfaCode = normalizeMfaCode(payload.totpCode);
         if (!mfaCode) return Response.json({ success: true, needTotp: true }, { headers: corsHeaders });
         const v = await verifyMfa(admin, row, mfaCode);
         if (!v.ok) return await mfaDenied(admin, row, v, request, payload);
-      } else if (mfaCode && row.totp_secret && /^\d{6}$/.test(mfaCode)) {
-        const v = await verifyMfa(admin, row, mfaCode, { allowBackup: false });
-        if (!v.ok) return await mfaDenied(admin, row, v, request, payload);
-        await admin.from("user_balances").update({ totp_enabled: true }).eq("id", row.id);
-        runInBackground(recordSecurityEvent(admin, { walletId: row.id, email: row.email, event: "2fa_enabled", device: deviceLabel(payload), ip: serverIpFromHeaders(request.headers) }));
-      } else {
-        const setup = await startTotpSetup(admin, row);
-        return Response.json({ success: true, needTotpSetup: true, ...setup }, { headers: corsHeaders });
+        await markSessionMfa(admin, token, authUser.id);
       }
-      await markSessionMfa(admin, token, authUser.id);
       const { totp_secret: _s, totp_backup_codes: _b, auth_user_id: _a, ...safe } = row as any;
       const res = await finishLogin(admin, safe, payload, authEmail, request, "auth");
       if (linked) console.log("auth_link linked wallet", row.id);
@@ -799,9 +790,8 @@ Deno.serve(async (request) => {
         if (user.totp_enabled) {
           return Response.json({ success: true, needTotp: true, action: "need_totp" }, { headers: corsHeaders });
         }
-        // 2FA wajib: sandi benar tetapi 2FA belum aktif -> wajib aktifkan dulu, data akun belum diberikan.
-        const setup = await startTotpSetup(admin, user);
-        return Response.json({ success: true, needTotpSetup: true, action: "need_totp_setup", ...setup }, { headers: corsHeaders });
+        // 2FA opsional: sandi benar dan 2FA tidak aktif -> langsung masuk.
+        return await finishLogin(admin, user, payload, identifier, request);
       }
 
       // ── STEP 2a: konfirmasi setup 2FA (scan lalu masukkan kode) ──
@@ -817,7 +807,7 @@ Deno.serve(async (request) => {
 
       // ── STEP 2b: verifikasi 2FA saat login (kode authenticator / kode cadangan sekali pakai) ──
       if (action === "verify_totp") {
-        if (!user.totp_enabled) return Response.json({ error: MFA_SETUP_MSG, code: "mfa_setup_required" }, { status: 403, headers: corsHeaders });
+        if (!user.totp_enabled) return await finishLogin(admin, user, payload, identifier, request);
         const v = await verifyMfa(admin, user, payload.totpCode);
         if (!v.ok) return await mfaDenied(admin, user, v, request, payload);
         return await finishLogin(admin, user, payload, identifier, request);
@@ -1020,7 +1010,7 @@ Deno.serve(async (request) => {
         return Response.json({
           success: true,
           enabled: !!u.totp_enabled,
-          mandatory: true,
+          mandatory: false,
           backupCount: Array.isArray(u.totp_backup_codes) ? u.totp_backup_codes.length : 0,
         }, { headers: corsHeaders });
       }
@@ -1045,7 +1035,7 @@ Deno.serve(async (request) => {
 
       if (action === "disable_2fa") {
         return Response.json({
-          error: "2FA wajib untuk melindungi saldo dan tidak bisa dinonaktifkan. Jika ganti HP, pakai \"Ganti Perangkat Authenticator\".",
+          error: "2FA yang sudah aktif tidak bisa dinonaktifkan. Jika ganti HP, pakai \"Ganti Perangkat Authenticator\".",
           code: "mfa_mandatory",
         }, { status: 403, headers: corsHeaders });
       }
@@ -1140,11 +1130,8 @@ Deno.serve(async (request) => {
         return Response.json({ error: "Kode login tidak ditemukan atau sudah diganti" }, { status: 401, headers: corsHeaders });
       }
 
-      // 2FA wajib juga untuk login via kode/barcode
-      if (!user.totp_enabled) {
-        return Response.json({ error: MFA_SETUP_MSG, code: "mfa_setup_required" }, { status: 403, headers: corsHeaders });
-      }
-      {
+      // Login kode/barcode: kode 2FA hanya diminta bila akun sudah mengaktifkannya.
+      if (user.totp_enabled) {
         const totpCode = normalizeMfaCode(payload.totpCode);
         if (!totpCode) {
           return Response.json({ success: true, needTotp: true, action: "need_totp" }, { headers: corsHeaders });
@@ -1221,10 +1208,7 @@ Deno.serve(async (request) => {
       if (!approvingUser?.id) return Response.json({ error: "Akun saldo web tidak ditemukan." }, { status: 404, headers: corsHeaders });
       const user = approvingUser;
 
-      if (!user.totp_enabled) {
-        return Response.json({ error: MFA_SETUP_MSG, code: "mfa_setup_required" }, { status: 403, headers: corsHeaders });
-      }
-      {
+      if (user.totp_enabled) {
         const totpCode = normalizeMfaCode(payload.totpCode);
         if (!totpCode) return Response.json({ success: true, needTotp: true, action: "need_totp" }, { headers: corsHeaders });
         const v = await verifyMfa(admin, user, totpCode);
@@ -1313,7 +1297,7 @@ Deno.serve(async (request) => {
           success: true,
           pinActive: !!pinRow,
           twoFaEnabled: !!acct?.totp_enabled,
-          twoFaMandatory: true,
+          twoFaMandatory: false,
           backupCodesLeft: Array.isArray(acct?.totp_backup_codes) ? acct.totp_backup_codes.length : 0,
           emailVerified, // null = tidak ada akun login email yang tertaut (status tidak diketahui)
           linkedLogin: !!acct?.auth_user_id,

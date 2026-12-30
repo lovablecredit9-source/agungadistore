@@ -146,18 +146,17 @@ describe("verifyMfa — pembatasan percobaan dan sekali pakai", () => {
   });
 });
 
-describe("resolveWalletIdentity — 2FA wajib di backend", () => {
+describe("resolveWalletIdentity — 2FA opsional, kode wajib bila aktif", () => {
   const make = (wallet: Row, sessions: Row[] = []) => fakeAdmin(
     { user_balances: [wallet], wallet_mfa_sessions: sessions },
     { "tok-a": { id: "auth-1" } },
   );
   const req = (token?: string) => new Request("https://x.test", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
 
-  it("sesi login tanpa 2FA aktif ditolak (mfa_setup_required)", async () => {
+  it("2FA opsional: sesi login akun tanpa 2FA diterima tanpa kode", async () => {
     const admin = make({ id: "w1", visitor_id: "v1", auth_user_id: "auth-1", totp_enabled: false });
     const r = await resolveWalletIdentity(req("tok-a"), admin, "v1");
-    expect(r.ok).toBe(false);
-    expect((r as { code?: string }).code).toBe("mfa_setup_required");
+    expect(r.ok).toBe(true);
   });
 
   it("2FA aktif tetapi sesi belum lolos 2FA ditolak (mfa_required); setelah lolos diterima", async () => {
@@ -177,10 +176,10 @@ describe("resolveWalletIdentity — 2FA wajib di backend", () => {
     expect(r.ok).toBe(false);
   });
 
-  it("wallet lama (visitor_id) tanpa 2FA ditolak, dengan 2FA diterima; requireMfa:false untuk halaman keamanan", async () => {
+  it("wallet lama (visitor_id) diterima dengan atau tanpa 2FA", async () => {
     const off = fakeAdmin({ user_balances: [{ id: "w9", visitor_id: "v9", auth_user_id: null, totp_enabled: false }] });
     const a = await resolveWalletIdentity(req(), off, "v9");
-    expect((a as { code?: string }).code).toBe("mfa_setup_required");
+    expect(a.ok).toBe(true);
     const b = await resolveWalletIdentity(req(), off, "v9", { requireMfa: false });
     expect(b.ok).toBe(true);
     const on = fakeAdmin({ user_balances: [{ id: "w9", visitor_id: "v9", auth_user_id: null, totp_enabled: true }] });
@@ -332,5 +331,46 @@ describe("Bukti pengiriman email Gmail", () => {
 
   it("log server tidak memuat alamat email lengkap", () => {
     expect(maskEmail("pembeli@contoh.com")).toBe("pe***@contoh.com");
+  });
+});
+
+import { buildTransactionEmail, formatRupiah, isMembershipPurchase, txSpec } from "../../supabase/functions/_shared/transaction-mail.ts";
+import { passwordStrength } from "@/lib/passwordStrength";
+
+describe("email transaksi", () => {
+  it("deposit disetujui: subjek berhasil, memuat nominal, referensi dan status", () => {
+    const m = buildTransactionEmail("deposit_approved", { ref: "TRX123", amount: 50000, method: "QRIS" }, { name: "budi" })!;
+    expect(m.subject).toBe("💰 Deposit Berhasil – AGUNG ADI STORE");
+    expect(m.text).toContain("Rp 50.000");
+    expect(m.text).toContain("TRX123");
+    expect(m.html).toContain("💜 AGUNG ADI STORE");
+  });
+  it("deposit yang belum dibayar atau batal tidak pernah memakai kata berhasil", () => {
+    for (const ev of ["deposit_created", "deposit_proof", "deposit_cancelled", "deposit_rejected", "deposit_expired"] as const) {
+      const m = buildTransactionEmail(ev, { ref: "T1", amount: 1000 })!;
+      expect(m.subject.toLowerCase()).not.toContain("berhasil");
+      expect(txSpec(ev, {})!.status.toLowerCase()).not.toContain("berhasil");
+    }
+    expect(buildTransactionEmail("deposit_cancelled", {})!.subject).toBe("❌ Deposit Dibatalkan – AGUNG ADI STORE");
+  });
+  it("pembelian membership memakai subjek membership, pembelian lain subjek pembelian", () => {
+    expect(isMembershipPurchase({ type: "fire_pass_premium", description: "Fire Pass Premium Season 1" })).toBe(true);
+    expect(buildTransactionEmail("purchase", { description: "Membership Toko 1 bulan", amount: 20000 })!.subject).toBe("👑 Membership Berhasil Diaktifkan – AGUNG ADI STORE");
+    expect(buildTransactionEmail("purchase", { description: "Beli Starter Gem: 100", amount: 3000 })!.subject).toBe("🛒 Pembelian Berhasil – AGUNG ADI STORE");
+  });
+  it("isi dari pengguna tidak bisa menyisipkan HTML dan peristiwa tak dikenal ditolak", () => {
+    const m = buildTransactionEmail("order_created", { product: "<script>x</script>", amount: 10 })!;
+    expect(m.html).not.toContain("<script>");
+    expect(buildTransactionEmail("apa_saja" as never, {})).toBeNull();
+    expect(formatRupiah(-1234567)).toBe("Rp 1.234.567");
+  });
+});
+
+describe("indikator kekuatan sandi", () => {
+  it("di bawah 8 karakter selalu terlalu pendek; campuran panjang dinilai kuat", () => {
+    expect(passwordStrength("Ab1!xyz").score).toBe(0);
+    expect(passwordStrength("abcdefgh").score).toBe(1);
+    expect(passwordStrength("Abcdefgh12").score).toBe(3);
+    expect(passwordStrength("Abcdefgh12!@").score).toBe(4);
   });
 });

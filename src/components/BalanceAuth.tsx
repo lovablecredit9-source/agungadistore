@@ -27,6 +27,7 @@ import TwoFactorAuth from "@/components/TwoFactorAuth";
 import QRCode from "qrcode";
 import { sendAdminWaNotif } from "@/lib/wa-notif";
 import WalletLanding from "@/components/wallet/WalletLanding";
+import PasswordStrengthBar from "@/components/security/PasswordStrengthBar";
 import { lovable } from "@/integrations/lovable/index";
 import ProfileSecurityTop from "@/components/security/ProfileSecurityTop";
 import AccountAvatar from "@/components/AccountAvatar";
@@ -91,6 +92,10 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
   const [claimPw, setClaimPw] = useState("");
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotSent, setForgotSent] = useState(false);
+  const [regConfirm, setRegConfirm] = useState("");
+  const [regAgree, setRegAgree] = useState(false);
+  const [showSaved, setShowSaved] = useState(false);
   const autoLinkRef = useRef(false);
   // Kembali dari Google / link verifikasi email: hubungkan sesi login ke dompet.
   useEffect(() => {
@@ -124,7 +129,6 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
       const r = await linkWallet();
       if (r.ok) finalizeLogin(r.user, data.session.user.email || "");
       else if (r.needTotp) setTwoFA({ stage: "verify", mode: "auth" });
-      else if (r.needTotpSetup) setTwoFA({ stage: "setup", mode: "auth", ...r.needTotpSetup });
       else if (r.code === "link_required") {
         setClaimOpen(true);
         toast({ title: "Google berhasil masuk", description: "Hubungkan ke akun Dompet Digital kamu untuk melanjutkan." });
@@ -337,8 +341,17 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       toast({ title: "Format email tidak valid", variant: "destructive" }); return;
     }
+    if (!/^[A-Za-z0-9_.]{3,24}$/.test(username.trim())) {
+      toast({ title: "Username tidak valid", description: "Pakai 3–24 huruf, angka, titik atau garis bawah, tanpa spasi.", variant: "destructive" }); return;
+    }
     if (!password || password.length < MIN_PASSWORD_LENGTH) {
       toast({ title: `Sandi minimal ${MIN_PASSWORD_LENGTH} karakter`, variant: "destructive" }); return;
+    }
+    if (password !== regConfirm) {
+      toast({ title: "Konfirmasi sandi tidak sama", variant: "destructive" }); return;
+    }
+    if (!regAgree) {
+      toast({ title: "Setujui ketentuan penggunaan dulu", variant: "destructive" }); return;
     }
 
     setLoading(true);
@@ -393,7 +406,6 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const r = await linkWallet();
     if (r.ok) { finalizeLogin(r.user, fallbackEmail); return; }
     if (r.needTotp) { setTwoFA({ stage: "verify", mode: "auth" }); return; }
-    if (r.needTotpSetup) { setTwoFA({ stage: "setup", mode: "auth", ...r.needTotpSetup }); return; }
     if (r.code === "link_required") { setClaimOpen(true); return; }
     toast({ title: "Login gagal", description: r.message, variant: "destructive" });
     if (r.code === "email_not_confirmed") await openEmailVerify(fallbackEmail, password);
@@ -437,7 +449,6 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
         toast({ title: "Login gagal", description: msg || "Email/username atau sandi salah.", variant: "destructive" }); return;
       }
       if (data?.needTotp) { setTwoFA({ stage: "verify", mode: "password", loginId: id, password }); return; }
-      if (data?.needTotpSetup) { setTwoFA({ stage: "setup", mode: "password", loginId: id, password, otpauth: data.otpauth, secret: data.secret, backupCodes: data.backupCodes || [] }); return; }
       finalizeLogin(data.user, id.includes("@") ? id : "");
     } finally {
       setLoading(false);
@@ -463,8 +474,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     const r = await authEmail("reset_request", { email: target });
     setLoading(false);
     if (!r.ok) { toast({ title: "Gagal mengirim tautan", description: r.message, variant: "destructive" }); return; }
-    toast({ title: "Permintaan diterima", description: "Jika email terdaftar, tautan reset sandi dikirim ke email tersebut. Cek Kotak Masuk dan folder Spam. Tautan berlaku 30 menit." });
-    setForgotOpen(false);
+    setForgotSent(true);
   }
 
   // Verifikasi email dengan kode 6 digit. Kode diperiksa di server; akun baru aktif setelah server menyatakan kode benar.
@@ -838,6 +848,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     setUsername("");
     setPhone("");
     setLoginId("");
+    setRegConfirm("");
+    setRegAgree(false);
   }
 
   function resetEditForm() {
@@ -1168,7 +1180,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     setTwoFaCode("");
   }
 
-  // 2FA wajib → tidak ada "nonaktifkan". Ganti HP = ganti perangkat authenticator (kode lama/cadangan wajib).
+  // 2FA yang sudah aktif tidak bisa dimatikan. Ganti HP = ganti perangkat authenticator (kode lama/cadangan wajib).
   async function handleRotateStart() {
     if (!currentUser) return;
     if (!/^(\d{6}|\d{8})$/.test(twoFaCode)) { toast({ title: "Masukkan 6 digit kode authenticator atau 8 digit kode cadangan", variant: "destructive" }); return; }
@@ -1588,7 +1600,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                     <ShieldCheck className={`h-4 w-4 ${twoFaStatus?.enabled ? "text-emerald-600" : "text-amber-600"}`} />
                     <p className="text-[11px] text-foreground">
                       Status 2FA:{" "}
-                      <span className="font-bold">{twoFaStatus?.enabled ? "Aktif ✅ (wajib)" : "Belum aktif — wajib diaktifkan"}</span>
+                      <span className="font-bold">{twoFaStatus?.enabled ? "Terlindungi ✅" : "Belum diaktifkan (opsional)"}</span>
                       {twoFaStatus?.enabled && (
                         <span className="text-muted-foreground"> • {twoFaStatus.backupCount} kode cadangan tersisa</span>
                       )}
@@ -1631,10 +1643,10 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                     !twoFaSetup ? (
                       <div className="space-y-2">
                         <p className="text-[11px] text-muted-foreground leading-relaxed">
-                          Aktifkan sekarang: tekan tombol di bawah untuk memunculkan barcode & kunci, lalu scan di <b>Google Authenticator</b>.
+                          Verifikasi dua langkah bersifat opsional. Jika diaktifkan, setiap login meminta kode dari <b>Google Authenticator</b> sehingga akun tetap aman walau sandi diketahui orang lain. Barcode baru muncul setelah kamu menekan tombol di bawah.
                         </p>
                         <Button size="sm" className="w-full gap-1.5" onClick={handleStartSetup} disabled={twoFaBusy}>
-                          <ShieldCheck className="w-3.5 h-3.5" /> {twoFaBusy ? "Memuat..." : "Aktifkan 2FA Sekarang"}
+                          <ShieldCheck className="w-3.5 h-3.5" /> {twoFaBusy ? "Memuat..." : "Aktifkan 2FA"}
                         </Button>
                       </div>
                     ) : (
@@ -1683,7 +1695,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                   ) : (
                     <>
                       <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        2FA <b>wajib</b> dan tidak bisa dimatikan. Masukkan 6 digit kode dari <b>Google Authenticator</b> untuk melihat barcode atau membuat ulang kode cadangan. Ganti HP? Pakai kode authenticator lama <i>atau</i> 8 digit kode cadangan, lalu pilih Ganti Perangkat Authenticator.
+                        2FA aktif dan melindungi akun ini. Masukkan 6 digit kode dari <b>Google Authenticator</b> untuk melihat barcode atau membuat ulang kode cadangan. Ganti HP? Pakai kode authenticator lama <i>atau</i> 8 digit kode cadangan, lalu pilih Ganti Perangkat Authenticator.
                       </p>
                       <Input
                         inputMode="numeric"
@@ -1780,15 +1792,9 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
   }
 
   // Show login/register form
-  const goForm = (next: "login" | "register" | "code") => {
-    if (next === "register") { setMode("register"); setLoginMethod("manual"); setCodeLoginMode(false); }
-    else if (next === "code") { setMode("login"); setLoginMethod("code"); setCodeLoginMode(true); }
-    else { setMode("login"); setLoginMethod("manual"); setCodeLoginMode(false); }
-    requestAnimationFrame(() => document.getElementById("balance-auth-form")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  };
   return (
     <div className={currentUser ? "" : "grid gap-5 lg:grid-cols-[1.1fr_1fr] lg:gap-8 lg:items-start max-w-6xl mx-auto w-full"}>
-      {!currentUser && <WalletLanding onLogin={() => goForm("login")} onRegister={() => goForm("register")} onCode={() => goForm("code")} />}
+      {!currentUser && <WalletLanding />}
       <div id="balance-auth-form" className="scroll-mt-20 min-w-0">
     <Card className="border border-primary/20 relative rounded-[24px] shadow-xl shadow-primary/5 bg-card/90 backdrop-blur animate-fade-in">
       {!currentUser && <div className="sr-only" aria-live="polite">{mode === "register" ? "Form daftar" : loginMethod === "code" ? "Form login dengan kode" : "Form login"}</div>}
@@ -1836,14 +1842,12 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           </button>
         )}
         <div className="text-center">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary to-accent flex items-center justify-center mx-auto mb-3 shadow-lg shadow-primary/25">
-            {mode === "register" ? <UserPlus className="w-7 h-7 text-primary-foreground" /> : <LogIn className="w-7 h-7 text-primary-foreground" />}
-          </div>
+          <img src="/icons/icon-192.png" alt="Logo Agung Adi Store" width={56} height={56} className="mx-auto mb-3 h-14 w-14 rounded-2xl object-cover shadow-lg shadow-primary/25 ring-1 ring-primary/20" />
           <h3 className="font-extrabold text-xl tracking-tight">
-            {mode === "register" ? "Buat Akun Baru" : "Selamat Datang Kembali"}
+            {forgotOpen ? "Lupa Kata Sandi?" : mode === "register" ? "Buat Akun Baru" : "Selamat Datang Kembali"}
           </h3>
           <p className="text-sm text-muted-foreground mt-1">
-            {mode === "register" ? "Daftar akun saldo Agung Adi Store" : "Masuk ke akun Agung Adi Store"}
+            {forgotOpen ? "Masukkan email akun kamu. Kami kirim tautan untuk membuat sandi baru." : mode === "register" ? "Daftar untuk mulai memakai saldo digital Agung Adi Store." : "Masuk untuk mengelola akun dan saldo digital kamu."}
           </p>
         </div>
 
@@ -1890,7 +1894,29 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           </div>
         )}
 
-        {!verifyEmail && (
+        {forgotOpen && !verifyEmail && (
+          <div className="space-y-3 animate-fade-in" data-testid="forgot-view">
+            {forgotSent ? (
+              <div className="space-y-2 rounded-2xl border border-primary/25 bg-primary/5 p-4 text-center" role="status">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/15 text-primary"><Mail className="h-5 w-5" /></div>
+                <p className="text-sm font-extrabold">Permintaan diterima</p>
+                <p className="text-xs text-muted-foreground">Jika <span className="break-all font-bold text-foreground">{forgotEmail.trim().toLowerCase()}</span> terdaftar, tautan pemulihan sedang dikirim. Cek Kotak Masuk dan folder Spam. Tautan berlaku 30 menit dan hanya bisa dipakai satu kali.</p>
+              </div>
+            ) : (
+              <>
+                <label htmlFor="forgot-email" className="text-xs font-semibold text-foreground">Email akun</label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <Input id="forgot-email" className="h-12 rounded-2xl pl-9" type="email" autoComplete="email" placeholder="nama@email.com" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} />
+                </div>
+                <Button className="h-12 w-full rounded-2xl font-bold" onClick={handleForgot} disabled={loading}>{loading ? "Mengirim..." : "Kirim Link Pemulihan"}</Button>
+              </>
+            )}
+            <Button variant="ghost" className="h-11 w-full rounded-2xl gap-1.5" onClick={() => { setForgotOpen(false); setForgotSent(false); }}><ArrowLeft className="h-4 w-4" /> Kembali ke Login</Button>
+          </div>
+        )}
+
+        {!verifyEmail && !forgotOpen && (
           <div className="space-y-3">
             <Button type="button" variant="outline" className="h-12 w-full gap-2 rounded-2xl font-bold" onClick={handleGoogle} disabled={loading}>
               <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.7V6.6h-4a12 12 0 0 0 0 10.8l4-3z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.6l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
@@ -1900,14 +1926,15 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
           </div>
         )}
 
-        {savedAccounts.length > 0 && mode === "login" && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold flex items-center gap-1.5">
+        {savedAccounts.length > 0 && mode === "login" && !forgotOpen && !verifyEmail && (
+          <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/30 p-2.5">
+            <button type="button" onClick={() => setShowSaved((v) => !v)} aria-expanded={showSaved} className="flex min-h-9 w-full items-center justify-between gap-2 text-left">
+              <span className="text-xs font-bold flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-primary" /> Akun Tersimpan ({savedAccounts.length}/{MAX_SAVED_ACCOUNTS})
-              </p>
-              <span className="text-[10px] text-muted-foreground">Klik untuk masuk cepat</span>
-            </div>
+              </span>
+              <span className="text-[11px] font-semibold text-primary">{showSaved ? "Sembunyikan" : "Tampilkan"}</span>
+            </button>
+            {showSaved && (<>
             <div className="space-y-1.5">
               {savedAccounts.map((acc) => {
                 const isSwitching = switchingId === acc.visitor_id;
@@ -1949,15 +1976,11 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 );
               })}
             </div>
-            <div className="relative flex items-center gap-2 py-1">
-              <div className="flex-1 h-px bg-border" />
-              <span className="text-[10px] text-muted-foreground">atau login akun lain</span>
-              <div className="flex-1 h-px bg-border" />
-            </div>
+            </>)}
           </div>
         )}
 
-        <div className="space-y-3">
+        <div className={verifyEmail || forgotOpen ? "hidden" : "space-y-3"}>
           {/* Tab toggle: Login Manual vs Login Kode (selalu terlihat) */}
           {mode === "login" && (
             <div className="space-y-2">
@@ -1987,7 +2010,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
               </div>
               <p className="text-[10px] text-center text-muted-foreground">
                 {loginMethod === "manual"
-                  ? "Email / Username / No HP + Sandi + kode 2FA (wajib)"
+                  ? "Masuk dengan email, username atau nomor HP"
                   : "Ketik kode / scan barcode dari perangkat yang sudah login"}
               </p>
             </div>
@@ -2002,7 +2025,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                   className="pl-9"
-                  placeholder="Username (min. 3 karakter)"
+                  autoComplete="username"
+                  placeholder="Nama pengguna (min. 3 karakter)"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                 />
@@ -2020,7 +2044,8 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                   className="pl-9"
-                  placeholder="Email"
+                  placeholder="Email aktif"
+                  autoComplete="email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -2048,6 +2073,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 <Input
                   className="pl-9 pr-10"
                   placeholder={mode === "register" ? "Sandi (min. 8 karakter)" : "Sandi"}
+                  autoComplete={mode === "register" ? "new-password" : "current-password"}
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -2056,28 +2082,34 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                   type="button"
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? "Sembunyikan sandi" : "Tampilkan sandi"}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
 
+              {mode === "register" && (
+                <>
+                  <PasswordStrengthBar password={password} minLength={MIN_PASSWORD_LENGTH} />
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input className="pl-9" placeholder="Konfirmasi sandi" autoComplete="new-password" type={showPassword ? "text" : "password"} value={regConfirm} onChange={(e) => setRegConfirm(e.target.value)} aria-invalid={!!regConfirm && regConfirm !== password} />
+                  </div>
+                  {!!regConfirm && regConfirm !== password && <p className="text-[11px] font-semibold text-destructive" role="alert">Konfirmasi sandi belum sama.</p>}
+                  <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                    <input type="checkbox" checked={regAgree} onChange={(e) => setRegAgree(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]" />
+                    <span>Saya menyetujui ketentuan penggunaan Agung Adi Store.</span>
+                  </label>
+                </>
+              )}
+
               {mode === "login" && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3 text-primary" /> 2FA wajib: kode Google Authenticator diminta setelah sandi benar.
-                    </p>
-                    <button type="button" className="shrink-0 text-xs font-bold text-primary hover:underline" onClick={() => { setForgotOpen((v) => !v); setForgotEmail(loginId.includes("@") ? loginId : ""); }}>
+                  <div className="flex justify-end">
+                    <button type="button" className="min-h-8 text-xs font-bold text-primary hover:underline" onClick={() => { setForgotOpen(true); setForgotSent(false); setForgotEmail(loginId.includes("@") ? loginId : ""); }}>
                       Lupa sandi?
                     </button>
                   </div>
-                  {forgotOpen && (
-                    <div className="space-y-2 rounded-2xl border border-border bg-muted/40 p-3 animate-fade-in">
-                      <p className="text-xs font-bold">Reset sandi lewat email</p>
-                      <Input type="email" placeholder="Email terdaftar" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} />
-                      <Button className="h-11 w-full rounded-2xl" onClick={handleForgot} disabled={loading}>{loading ? "Mengirim..." : "Kirim tautan reset"}</Button>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -2089,9 +2121,15 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
                 {loading ? "Loading..." : mode === "register" ? (
                   <><UserPlus className="w-4 h-4" /> Daftar</>
                 ) : (
-                  <><LogIn className="w-4 h-4" /> Login</>
+                  <><LogIn className="w-4 h-4" /> Masuk</>
                 )}
               </Button>
+              {mode === "login" && (
+                <div className="rounded-2xl border border-primary/15 bg-primary/5 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="font-bold text-foreground">🔐 Akun Terlindungi</p>
+                  <p>🛡️ Verifikasi tambahan hanya diminta jika 2FA sudah diaktifkan.</p>
+                </div>
+              )}
             </>
           )}
 
@@ -2134,7 +2172,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
               />
               <p className="text-[11px] text-muted-foreground flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3 text-primary" />
-                2FA wajib: kode Google Authenticator juga diminta setelah kode diverifikasi.
+                Kode Google Authenticator hanya diminta jika akun sudah mengaktifkan 2FA.
               </p>
             </div>
           )}

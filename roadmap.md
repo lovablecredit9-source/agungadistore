@@ -1,6 +1,13 @@
 # Seller Center roadmap
+## Login premium, 2FA opsional, email transaksi (30 Des 2026)
+- [x] 2FA opsional di semua jalur (web, kode/barcode, token WA, Google, bot WA, bot Telegram, pemeriksaan saldo); akun yang sudah mengaktifkan 2FA tetap wajib kode. Diuji ke server dengan akun uji.
+- [x] Layar login tanpa tombol ganda, lupa sandi sebagai tampilan sendiri, form daftar (konfirmasi sandi, indikator kekuatan, persetujuan), layar kode 2FA di atas navigasi bawah. Diuji di lebar 360.
+- [x] Email transaksi otomatis lewat Gmail toko: deposit dibuat/bukti/disetujui/ditolak/dibatalkan/kedaluwarsa, pembelian dengan saldo (termasuk membership), saldo ditambahkan admin, refund, status pesanan toko, dan pemberitahuan admin. Diuji nyata: deposit dibuat, bukti, dibatalkan, pembelian, 4 email admin.
+- [ ] Belum diuji nyata: email deposit disetujui/ditolak, saldo ditambahkan, refund, dan status pesanan toko (hanya lewat tes template); layar kode 2FA baru di ponsel.
+- [ ] Belum ada: email membership kedaluwarsa/dibatalkan, pembelian yang dibayar gem/koin (bukan saldo), halaman admin untuk melihat antrian email, halaman ResetPassword dengan indikator kekuatan sandi.
+- [ ] Email admin dikirim ke semua akun berperan admin (saat ini 2 alamat); owner perlu memastikan itu alamat yang diinginkan.
 ## Upgrade keamanan (29 Des 2026)
-- [x] 2FA wajib di semua jalur login (web, kode/barcode, token WA, bot WA, bot Telegram), kode cadangan di-hash & sekali pakai, batas 5 percobaan, ganti perangkat authenticator, sandi min. 8, riwayat aktivitas keamanan, email keamanan via Gmail.
+- [x] (diganti 30 Des: 2FA kini opsional) 2FA di semua jalur login (web, kode/barcode, token WA, bot WA, bot Telegram), kode cadangan di-hash & sekali pakai, batas 5 percobaan, ganti perangkat authenticator, sandi min. 8, riwayat aktivitas keamanan, email keamanan via Gmail.
 - [x] Email OTP 6 digit (5 menit) saat daftar, tautan reset sandi (30 menit, sekali pakai) dan kode ganti email dikirim lewat Gmail toko; diuji dengan email sungguhan (30 Des 2026).
 - [ ] Ganti email dengan kode Gmail belum diuji dengan akun yang sudah lolos 2FA; email pemberitahuan "sandi diubah" setelah reset belum diuji pada akun yang punya dompet.
 - [x] Bukti pengiriman email (30 Des 2026): semua email akun lewat satu jalur yang mencatat nomor pesan Gmail dan mendeteksi penolakan; OTP, reset sandi dan pemberitahuan 2FA terbukti sampai ke kotak masuk di luar Gmail toko.

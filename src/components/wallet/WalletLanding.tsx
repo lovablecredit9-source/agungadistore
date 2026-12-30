@@ -1,14 +1,13 @@
-import { Wallet, Lock, LogIn, UserPlus, KeyRound, Check, ShieldCheck } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Wallet, Lock, Check, ShieldCheck } from "lucide-react";
 
-type Props = { onLogin: () => void; onRegister: () => void; onCode: () => void };
+// Di ponsel hanya kartu login yang tampil (tanpa tombol ganda); panel ini pendamping di layar lebar.
 
 // Hanya fitur yang memang tersedia di aplikasi setelah login.
 const BENEFITS = ["Kelola saldo", "Top Up", "Riwayat transaksi", "Belanja di Store", "Reward & Membership"];
 
-export default function WalletLanding({ onLogin, onRegister, onCode }: Props) {
+export default function WalletLanding() {
   return (
-    <section aria-labelledby="wallet-landing-title" className="relative min-w-0 space-y-5 animate-fade-in motion-reduce:animate-none">
+    <section aria-labelledby="wallet-landing-title" className="relative hidden min-w-0 space-y-5 animate-fade-in motion-reduce:animate-none lg:block">
       <div className="text-center lg:text-left">
         <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary">Agung Adi Store</p>
         <h2 id="wallet-landing-title" className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-4xl">
@@ -37,15 +36,6 @@ export default function WalletLanding({ onLogin, onRegister, onCode }: Props) {
         <p className="relative mt-3 flex items-center gap-1.5 text-xs text-primary-foreground/85 sm:text-sm">
           <Lock className="h-3.5 w-3.5 shrink-0" /> Login untuk mengakses saldo dan transaksi kamu
         </p>
-      </div>
-
-      <div className="grid gap-2.5 lg:hidden">
-        <Button onClick={onLogin} className="h-12 rounded-2xl gap-2 font-bold"><LogIn className="h-4 w-4" /> Login</Button>
-        <Button onClick={onRegister} variant="outline" className="h-12 rounded-2xl gap-2 font-bold"><UserPlus className="h-4 w-4" /> Daftar</Button>
-        <div className="flex items-center gap-2 py-0.5 text-[11px] text-muted-foreground">
-          <span className="h-px flex-1 bg-border" /> atau <span className="h-px flex-1 bg-border" />
-        </div>
-        <Button onClick={onCode} variant="secondary" className="h-12 rounded-2xl gap-2 font-bold"><KeyRound className="h-4 w-4" /> Login dengan Kode</Button>
       </div>
 
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1 lg:gap-2.5">

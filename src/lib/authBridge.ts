@@ -48,7 +48,7 @@ export function isSessionFromThisLogin(lastSignInAt: string | null | undefined, 
 // eslint-free shape of the wallet row returned by balance-auth.
 export type UserBalanceLike = { id: string; visitor_id: string; username: string; phone: string; email: string | null; balance: number };
 export type TotpSetupInfo = { otpauth: string; secret: string; backupCodes: string[] };
-export type LinkResult = { ok: boolean; user?: UserBalanceLike; needTotp?: boolean; needTotpSetup?: TotpSetupInfo; message?: string; code?: string };
+export type LinkResult = { ok: boolean; user?: UserBalanceLike; needTotp?: boolean; message?: string; code?: string };
 
 async function readFnError(error: unknown, data: { error?: string; code?: string } | null | undefined): Promise<{ message: string | null; code?: string }> {
   if (data?.error) return { message: String(data.error), code: data.code };
@@ -76,7 +76,6 @@ export async function linkWallet(totpCode?: string): Promise<LinkResult> {
     return { ok: false, message: e.message || "Data akun belum berhasil dimuat. Coba lagi.", code: e.code };
   }
   if (data?.needTotp) return { ok: false, needTotp: true };
-  if (data?.needTotpSetup) return { ok: false, needTotpSetup: { otpauth: data.otpauth, secret: data.secret, backupCodes: data.backupCodes || [] } };
   localStorage.setItem(WALLET_AUTH_FLAG, s.session.user.id);
   sessionStorage.removeItem(WALLET_AUTH_PENDING);
   return { ok: true, user: data.user };
