@@ -202,11 +202,12 @@ describe("resolveWalletIdentity — 2FA wajib di backend", () => {
 describe("Email pemberitahuan keamanan (Gmail)", () => {
   it("memakai subjek dan susunan isi sesuai permintaan, tanpa OTP/kata sandi", () => {
     const m = buildSecurityEmail({ event: "login_new_device", time: "28 Desember 2026 06:11 WIB", device: "Chrome <Android>", status: "BERHASIL" });
-    expect(m.subject).toBe(`${SECURITY_SUBJECT}: Login dari perangkat baru`);
-    expect(m.text).toContain("Aktivitas: Login dari perangkat baru");
-    expect(m.text).toContain("Waktu: 28 Desember 2026 06:11 WIB");
-    expect(m.text).toContain("Status: BERHASIL");
-    expect(m.text).toContain("Your Account, Your Security, Our Priority.");
+    expect(m.subject).toBe(SECURITY_SUBJECT);
+    expect(m.subject).toBe("🛡️ Pemberitahuan Keamanan Akun – AGUNG ADI STORE");
+    expect(m.text).toContain("- Aktivitas: Login dari perangkat baru");
+    expect(m.text).toContain("- Waktu: 28 Desember 2026 06:11 WIB");
+    expect(m.text).toContain("- Status: BERHASIL");
+    expect(m.text).toContain("Jangan membagikan OTP, password, Secret Key, maupun Recovery Code.");
     expect(m.html).toContain("Chrome &lt;Android&gt;");
     expect(m.html).not.toContain("<Android>");
   });
@@ -258,10 +259,11 @@ describe("OTP email 6 digit", () => {
 
   it("email OTP memakai subjek dan isi sesuai template", () => {
     const m = buildOtpEmail("048213");
-    expect(m.subject).toBe(`048213 ${OTP_SUBJECT}`);
+    expect(m.subject).toBe(OTP_SUBJECT);
+    expect(m.subject).toBe("🔐 Kode Keamanan Akun Kamu – AGUNG ADI STORE");
     expect(m.text).toContain("048213");
-    expect(m.text).toContain("Kode berlaku 5 menit");
-    expect(m.text).toContain("Jangan berikan kode ini kepada siapa pun");
+    expect(m.text).toContain("Kode berlaku selama 5 menit");
+    expect(m.text).toContain("Jangan pernah membagikan kode OTP");
     expect(m.html).toContain("048213");
     expect(m.html).toContain("Belanja Digital Mudah, Cepat, dan Aman.");
   });
@@ -282,6 +284,7 @@ describe("Reset sandi lewat tautan email", () => {
     const link = "https://agungadistore.lovable.app/reset-password?token=abc";
     const m = buildResetEmail(link);
     expect(m.subject).toBe(RESET_SUBJECT);
+    expect(m.subject).toBe("🔑 Pemulihan Akun & Reset Kata Sandi – AGUNG ADI STORE");
     expect(m.text).toContain(link);
     expect(m.text).toContain("30 menit");
     expect(m.html).toContain(`href="${link}"`);
@@ -297,28 +300,6 @@ describe("Reset sandi lewat tautan email", () => {
     expect(resolveAppBase("http://agungadistore.lovable.app")).toBe(APP_DEFAULT_BASE);
     expect(resolveAppBase(null)).toBe(APP_DEFAULT_BASE);
     expect(resolveAppBase("bukan-url")).toBe(APP_DEFAULT_BASE);
-  });
-});
-
-describe("Email akun berbentuk pesan teks polos", () => {
-  const mails = () => [
-    buildOtpEmail("048213"),
-    buildResetEmail("https://agungadistore.lovable.app/reset-password?token=abc"),
-    buildSecurityEmail({ event: "password_changed", time: "30 Desember 2026 07:00 WIB", device: "HP", status: "BERHASIL" }),
-  ];
-
-  it("subjek dan isi tanpa emoji, hanya huruf biasa", () => {
-    for (const m of mails()) {
-      expect(m.subject).toMatch(/^[\x20-\x7E]+$/);
-      expect(m.text).toMatch(/^[\x0A\x20-\x7E]+$/);
-    }
-  });
-
-  it("versi HTML tanpa warna, gambar, tabel, atau tombol", () => {
-    for (const m of mails()) {
-      expect(m.html).not.toMatch(/style=|<img|<table|<button|background|<html|<head/i);
-      expect(m.html.replace(/<[^>]+>/g, "")).not.toMatch(/[<>]/);
-    }
   });
 });
 
