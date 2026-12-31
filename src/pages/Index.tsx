@@ -38,7 +38,8 @@ import { useTheme } from "@/lib/theme";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import MemberPriorityBadge from "@/components/membership/MemberPriorityBadge";
-import { chatLocalIds, ticketsForAccount } from "@/lib/chatOwner";
+import { chatLocalIds, guestChatOwner, ticketsForAccount } from "@/lib/chatOwner";
+import { checkWalletSession, mustLoginAgain, saveReloginHint } from "@/lib/walletSession";
 import jsPDF from "jspdf";
 import storeQris from "@/assets/store-qris.jpg";
 import sellerIcon from "@/assets/seller-icon.png";
@@ -1047,6 +1048,38 @@ const Index = () => {
     localStorage.getItem("balance_logged_in") === "true" &&
     localStorage.getItem("balance_visitor_id") === userBalance.visitor_id
   );
+  // Akun yang tampil "sudah login" harus punya sesi login sah di server. Bila tidak (mis. akun hanya dipulihkan dari
+  // daftar tersimpan, atau sesinya dicabut), akun dikeluarkan dengan penjelasan dan formulir login langsung terisi.
+  const sessionGuardId = isBalanceLoggedIn ? userBalance?.visitor_id ?? null : null;
+  const sessionGuardUser = useRef(userBalance);
+  sessionGuardUser.current = userBalance;
+  useEffect(() => {
+    if (!sessionGuardId) return;
+    let cancelled = false; let last = 0;
+    const run = async () => {
+      if (Date.now() - last < 30_000) return;
+      last = Date.now();
+      const verdict = await checkWalletSession(sessionGuardId);
+      if (cancelled || !mustLoginAgain(verdict) || localStorage.getItem("balance_visitor_id") !== sessionGuardId) return;
+      const u = sessionGuardUser.current;
+      localStorage.removeItem("balance_logged_in"); localStorage.removeItem("balance_email"); localStorage.removeItem("balance_visitor_id");
+      setUserBalance(null); setBalanceTransactions([]); setHasPin(false);
+      window.dispatchEvent(new CustomEvent("balance-auth-changed"));
+      saveReloginHint({ loginId: u?.email || u?.username || "", username: u?.username || "" });
+      toast({
+        title: "Sesi login berakhir",
+        description: `Akun ${u?.username || "ini"} perlu masuk lagi sebelum bisa membeli. Saldo dan membership tetap aman.`,
+        action: <ToastAction altText="Masuk lagi" onClick={() => setTab("saldo")}>Masuk lagi</ToastAction>,
+      });
+    };
+    void run();
+    const onVisible = () => { if (document.visibilityState === "visible") void run(); };
+    const onAsk = () => { last = 0; void run(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("wallet-session-recheck", onAsk);
+    return () => { cancelled = true; document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("wallet-session-recheck", onAsk); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionGuardId]);
   // YouTube MP3 keeps playing across tabs, but stops when the account logs out or switches.
   const ytAudioOwnerRef = useRef<string | null>(null);
   const ytAudioOwner = isBalanceLoggedIn ? userBalance?.visitor_id ?? null : null;
@@ -1877,7 +1910,16 @@ const Index = () => {
 
   // Tiket dan chat admin mengikuti akun saldo yang sedang login (ID akun dari server), bukan satu daftar per perangkat.
   // Tanpa login, yang tampil hanya percakapan milik perangkat ini.
-  const chatOwnerId = isBalanceLoggedIn && userBalance?.visitor_id ? userBalance.visitor_id : visitorId;
+  // ID perangkat yang ternyata milik sebuah akun saldo (akun lama) tidak dipakai sebagai tamu: percakapan akun itu
+  // hanya tampil setelah akun itu login.
+  const [deviceIsAccount, setDeviceIsAccount] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void supabase.from("user_balances_public" as any).select("visitor_id").eq("visitor_id", visitorId).limit(1)
+      .then(({ data, error }) => { if (alive && !error) setDeviceIsAccount((data || []).length > 0); });
+    return () => { alive = false; };
+  }, [visitorId]);
+  const chatOwnerId = isBalanceLoggedIn && userBalance?.visitor_id ? userBalance.visitor_id : guestChatOwner(visitorId, deviceIsAccount);
   async function fetchTickets() {
     const owner = chatOwnerId;
     const ids = chatLocalIds(localStorage.getItem("my_ticket_ids"));

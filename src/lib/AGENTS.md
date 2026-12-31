@@ -1,1 +1,2 @@
 - Support tickets and admin product chats are listed by the logged-in account id (`chatOwnerId`, rules in `src/lib/chatOwner.ts`), never by one per-device list. Why: account A's conversations appeared for account B on the same phone.
+- With no account logged in, conversations use `guestChatOwner`: the device id, or a separate guest id when the device id is itself a wallet id. Why: an old wallet shares its id with the phone, so its chats reappeared after logout or account switch.

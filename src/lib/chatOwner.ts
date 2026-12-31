@@ -26,3 +26,16 @@ export function ticketsForAccount<T extends OwnedTicket>(list: T[], owner: strin
     return mine;
   }).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
+
+const GUEST_KEY = "chat_guest_id";
+/**
+ * Pemilik percakapan saat tidak ada akun yang login. ID perangkat dipakai kecuali ID itu milik sebuah akun saldo
+ * (maka dipakai ID tamu terpisah); selama belum diketahui, tidak ada percakapan yang dimuat.
+ */
+export function guestChatOwner(deviceId: string, deviceIsAccount: boolean | null, store: Pick<Storage, "getItem" | "setItem"> = localStorage): string {
+  if (deviceIsAccount === false) return deviceId;
+  if (deviceIsAccount === null) return "";
+  let id = store.getItem(GUEST_KEY);
+  if (!id) { id = `guest-${crypto.randomUUID()}`; store.setItem(GUEST_KEY, id); }
+  return id;
+}

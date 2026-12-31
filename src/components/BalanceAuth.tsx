@@ -43,6 +43,7 @@ import { lovable } from "@/integrations/lovable/index";
 import ProfileSecurityTop from "@/components/security/ProfileSecurityTop";
 import AccountAvatar from "@/components/AccountAvatar";
 import { formatWib } from "@/components/security/loginHistoryFormat";
+import { checkWalletSession, mustLoginAgain, readReloginHint, clearReloginHint, saveReloginHint } from "@/lib/walletSession";
 import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, authEmail, MIN_PASSWORD_LENGTH, watchEmailDelivery, type EmailDelivery } from "@/lib/authBridge";
 
 type FnData = { error?: string } | null | undefined;
@@ -90,6 +91,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     window.addEventListener("market-login-request", onReq);
     return () => window.removeEventListener("market-login-request", onReq);
   }, []);
+  const [reloginName, setReloginName] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
@@ -366,6 +368,19 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     window.addEventListener("pageshow", handlePageShow);
     return () => window.removeEventListener("pageshow", handlePageShow);
   }, [currentUser]);
+  // Sesi akun berakhir / akun tersimpan butuh login: formulir login dibuka dengan akun itu sudah terisi.
+  // Dipasang setelah pembersihan formulir saat halaman dimuat ulang, supaya isian ini tidak ikut terhapus.
+  useEffect(() => {
+    const apply = () => {
+      const hint = readReloginHint();
+      if (!hint) return;
+      setMode("login"); setLoginMethod("manual"); setLoginId(hint.loginId); setPassword(""); setReloginName(hint.username || hint.loginId);
+    };
+    apply();
+    window.addEventListener("wallet-relogin-hint", apply);
+    return () => window.removeEventListener("wallet-relogin-hint", apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleRegister() {
     if (!username.trim() || username.trim().length < 3) {
@@ -428,6 +443,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
       email: user.email || fallbackEmail,
       phone: user.phone,
     }));
+    setReloginName(null); clearReloginHint();
     onLogin(user);
     try {
       const agreed = sessionStorage.getItem(TERMS_GOOGLE_FLAG);
@@ -905,9 +921,27 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
       return;
     }
     const user = data as unknown as UserBalance;
+    // Akun yang masuk dengan email/Google hanya boleh aktif bila sesi loginnya sah; daftar tersimpan bukan bukti login.
+    setSwitchingId(account.visitor_id);
+    const verdict = await checkWalletSession(user.visitor_id);
+    setSwitchingId(null);
+    if (!verdict) { toast({ title: "Belum bisa beralih akun", description: "Koneksi bermasalah. Periksa internet lalu coba lagi.", variant: "destructive" }); return; }
+    if (mustLoginAgain(verdict)) {
+      resetForm();
+      setShowSwitcher(false); setAddingAccount(false);
+      // Petunjuk disimpan dulu: formulir login bisa dipasang ulang saat akun sebelumnya dikeluarkan.
+      saveReloginHint({ loginId: user.email || account.email || user.username, username: user.username });
+      if (currentUser) {
+        localStorage.removeItem("balance_logged_in"); localStorage.removeItem("balance_email"); localStorage.removeItem("balance_visitor_id");
+        onLogout(); notifyAuthChanged();
+      }
+      toast({ title: `Masuk ke ${user.username}`, description: "Akun ini dilindungi login email/Google. Masukkan sandinya (atau pakai Google) untuk beralih." });
+      return;
+    }
     localStorage.setItem("balance_logged_in", "true");
     localStorage.setItem("balance_email", (user.email || account.email || "").toLowerCase());
     localStorage.setItem("balance_visitor_id", user.visitor_id);
+    setReloginName(null); clearReloginHint();
     setSavedAccounts(saveAccount({
       visitor_id: user.visitor_id,
       username: user.username,
@@ -2027,6 +2061,11 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
             </>
           )}
 
+          {mode === "login" && reloginName && !currentUser && (
+            <p role="status" data-testid="relogin-note" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs leading-relaxed">
+              Masuk lagi ke akun <b>{reloginName}</b> untuk melanjutkan. Saldo dan membership akun ini tetap aman.
+            </p>
+          )}
           {mode === "login" && loginMethod === "manual" && (
             <div className="relative">
               <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />

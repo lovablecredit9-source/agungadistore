@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isAdminRequest } from "../_shared/admin.ts";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
+import { sessionVerdict } from "../_shared/session-check.ts";
 import { buildDeviceFields, normalizeHistoryQuery, serverIpFromHeaders } from "../_shared/login-device.ts";
 import {
   generateTotpSecret, generateBackupCodes, hashBackupCodes, verifyMfa, markSessionMfa, otpauthUrl,
@@ -531,6 +532,14 @@ Deno.serve(async (request) => {
       }
       await logLoginAttempt(admin, em, true, null);
       return Response.json({ success: true, session: { access_token: signed.session.access_token, refresh_token: signed.session.refresh_token } }, { headers: corsHeaders });
+    }
+
+    // Cek ringan: apakah sesi login browser ini sah untuk akun saldo yang tampil di layar (tanpa mengembalikan data akun).
+    if (action === "session_check") {
+      const claimed = typeof payload.visitorId === "string" ? payload.visitorId.trim().slice(0, 80) : "";
+      if (!claimed) return Response.json({ error: "visitorId wajib diisi" }, { status: 400, headers: corsHeaders });
+      const who = await resolveWalletIdentity(request, admin, claimed, { requireMfa: false });
+      return Response.json(sessionVerdict(who, claimed), { headers: corsHeaders });
     }
 
     // === AUTH BRIDGE: login account (Supabase Auth) -> existing wallet (user_balances) ===
