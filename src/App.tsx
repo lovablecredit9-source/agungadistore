@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { ensureSessionForPath } from "@/lib/sessionSlots";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -23,6 +25,13 @@ import PinPromptHost from "@/components/security/PinPromptHost";
 
 const queryClient = new QueryClient();
 
+/** Panel admin dan akun Saldo memakai sesi login berbeda di browser yang sama. */
+function SessionRouteGuard() {
+  const { pathname } = useLocation();
+  useEffect(() => { ensureSessionForPath(pathname); }, [pathname]);
+  return null;
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider>
@@ -33,6 +42,7 @@ const App = () => (
         <AutoTranslate />
         <NetworkStatus />
         <BrowserRouter>
+          <SessionRouteGuard />
           <GlobalMenuDrawer />
           <LevelUpOverlay />
           <Routes>

@@ -11,6 +11,8 @@ describe("sesi admin dan akun Saldo di satu browser", () => {
     expect(contextKind("/")).toBe("wallet");
     expect(contextKind("/event-tahun-baru")).toBe("wallet");
     expect(contextKind("/admin/dashboard")).toBe("admin");
+    expect(contextKind("/admin/login")).toBe("admin");
+    expect(contextKind("/admin-post")).toBe("wallet");
   });
 
   it("sesi akun Saldo dipulihkan saat browser sedang memakai sesi admin atau tanpa sesi", () => {

@@ -12,7 +12,8 @@ export type SessionKind = "wallet" | "admin";
 type Slot = { access_token: string; refresh_token: string };
 
 export function contextKind(pathname: string): SessionKind {
-  return pathname.startsWith("/admin") ? "admin" : "wallet";
+  // "/admin-post" adalah halaman toko, bukan panel admin.
+  return pathname === "/admin" || pathname.startsWith("/admin/") ? "admin" : "wallet";
 }
 
 /**
@@ -63,6 +64,7 @@ export function initSessionSlots() {
     else if (event === "SIGNED_OUT") { dropSessionSlot(lastUid); lastUid = null; }
   });
   guardFunctionCalls();
+  void ensureSession(contextKind(window.location.pathname));
   // Kembali ke tab ini setelah memakai panel admin (atau sebaliknya) di tab lain.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void ensureSession(contextKind(window.location.pathname));
@@ -115,4 +117,9 @@ const LOGIN_FUNCTIONS = new Set(["balance-auth", "auth-email"]);
 export function ensureSessionForCall(functionName: string): Promise<boolean> {
   if (LOGIN_FUNCTIONS.has(functionName) || typeof window === "undefined") return Promise.resolve(true);
   return ensureSession(contextKind(window.location.pathname));
+}
+
+/** Pindah halaman di dalam aplikasi (mis. dari panel admin ke toko): pakai sesi milik halaman itu. */
+export function ensureSessionForPath(pathname: string): void {
+  void ensureSession(contextKind(pathname));
 }

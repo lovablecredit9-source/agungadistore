@@ -662,6 +662,8 @@ const AdminDashboard = () => {
       supabase.rpc("has_role" as any, { _user_id: uid, _role: "admin" }),
       supabase.rpc("has_role" as any, { _user_id: uid, _role: "super_admin" }),
     ]);
+    // Pemeriksaan yang gagal (jaringan putus, halaman ditinggalkan) bukan bukti "bukan admin": jangan sentuh sesi.
+    if (a.error && sa.error) { navigate("/admin/login", { replace: true }); return; }
     if (!a.data && !sa.data) {
       // Non-admin accounts never see the admin UI; backend RLS/edge checks stay the real gate.
       // Sesi ini bisa milik akun Saldo yang sedang login di browser ini: jangan dikeluarkan.
