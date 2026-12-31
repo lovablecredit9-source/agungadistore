@@ -224,6 +224,28 @@ async function logLoginAttempt(
 }
 
 // Selesaikan login: catat riwayat perangkat + notif WA + kembalikan user
+// Login tanpa sandi (kode/barcode) untuk wallet yang memakai akun login email/Google: server membuka sesi login
+// asli untuk akun itu (tautan sekali pakai yang langsung ditukar di server, tanpa email), supaya akun tidak
+// tampil "sudah login" tetapi setiap pembelian ditolak. null = sesi tidak bisa dibuka.
+// deno-lint-ignore no-explicit-any
+async function issueWalletSession(admin: any, supabaseUrl: string, authUserId: string): Promise<{ access_token: string; refresh_token: string } | null> {
+  try {
+    const { data: au } = await admin.auth.admin.getUserById(authUserId);
+    const email = au?.user?.email;
+    if (!email) return null;
+    const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+    const tokenHash = link?.properties?.hashed_token;
+    if (linkErr || !tokenHash) { console.error("issueWalletSession link", linkErr?.message); return null; }
+    const pub = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "", { auth: { autoRefreshToken: false, persistSession: false } });
+    const { data: signed, error: otpErr } = await pub.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+    if (otpErr || !signed?.session || signed.session.user.id !== authUserId) { console.error("issueWalletSession verify", otpErr?.message); return null; }
+    return { access_token: signed.session.access_token, refresh_token: signed.session.refresh_token };
+  } catch (e) {
+    console.error("issueWalletSession", (e as Error).message);
+    return null;
+  }
+}
+
 async function finishLogin(admin: ReturnType<typeof createClient>, user: any, payload: any, identifier: string, request: Request, method = "password") {
   // Perangkat baru ditentukan dari token perangkat yang dikeluarkan server (bukan dari IP atau teks perangkat).
   const deviceName = payload.deviceInfo?.device || payload.deviceInfo?.browser || "Perangkat tidak dikenal";
@@ -1207,7 +1229,7 @@ Deno.serve(async (request) => {
 
       const { data: user } = await admin
         .from("user_balances")
-        .select("id, visitor_id, username, phone, email, balance, totp_secret, totp_enabled, totp_backup_codes")
+        .select("id, visitor_id, username, phone, email, balance, totp_secret, totp_enabled, totp_backup_codes, auth_user_id")
         .eq("login_code", rawCode)
         .maybeSingle();
       // Verifikasi Keamanan wajib, kecuali langkah kedua (kode 2FA) milik akun yang memang memakai 2FA.
@@ -1227,6 +1249,17 @@ Deno.serve(async (request) => {
         }
         const v = await verifyMfa(admin, user, totpCode);
         if (!v.ok) return await mfaDenied(admin, user, v, request, payload);
+      }
+
+      // Wallet yang memakai akun login email/Google: buka sesi login asli, atau tolak (jangan pura-pura login).
+      let codeSession: { access_token: string; refresh_token: string } | null = null;
+      const codeAuthUserId = (user as any).auth_user_id as string | null;
+      if (codeAuthUserId) {
+        codeSession = await issueWalletSession(admin, supabaseUrl, codeAuthUserId);
+        if (!codeSession) {
+          return Response.json({ error: "Akun ini masuk dengan email atau Google. Sesi login belum bisa dibuka lewat kode; silakan masuk dengan email & sandi atau Google.", code: "use_auth_login" }, { status: 409, headers: corsHeaders });
+        }
+        if (user.totp_enabled) await markSessionMfa(admin, codeSession.access_token, codeAuthUserId);
       }
 
       if (payload.deviceInfo) {
@@ -1251,8 +1284,8 @@ Deno.serve(async (request) => {
         if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) { /* @ts-ignore */ EdgeRuntime.waitUntil(p); } else { await p; }
       } catch (_) { /* ignore */ }
 
-      const { totp_secret: _ts, totp_backup_codes: _bc, totp_enabled: _te, ...safeCodeUser } = user as any;
-      return Response.json({ success: true, user: safeCodeUser, action: "logged_in" }, { headers: corsHeaders });
+      const { totp_secret: _ts, totp_backup_codes: _bc, totp_enabled: _te, auth_user_id: _au, ...safeCodeUser } = user as any;
+      return Response.json({ success: true, user: safeCodeUser, action: "logged_in", ...(codeSession ? { session: codeSession } : {}) }, { headers: corsHeaders });
     }
 
     // === LOGIN WITH WHATSAPP TOKEN (.logintoken dari bot WA) ===
@@ -1295,6 +1328,11 @@ Deno.serve(async (request) => {
         .eq("visitor_id", accountVisitorId)
         .maybeSingle();
       if (!approvingUser?.id) return Response.json({ error: "Akun saldo web tidak ditemukan." }, { status: 404, headers: corsHeaders });
+      // Yang menyetujui harus benar-benar login sebagai akun itu (sesi login sah untuk akun email/Google).
+      const approver = await resolveWalletIdentity(request, admin, accountVisitorId, { requireMfa: false });
+      if (!approver.ok || approver.walletId !== approvingUser.id) {
+        return Response.json({ error: "Sesi login akun ini sudah berakhir. Masuk lagi di menu Saldo, lalu konfirmasi token WA.", code: "auth_required" }, { status: 401, headers: corsHeaders });
+      }
       const user = approvingUser;
 
       if (user.totp_enabled) {

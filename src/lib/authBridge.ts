@@ -85,6 +85,18 @@ export async function linkWallet(totpCode?: string): Promise<LinkResult> {
 }
 
 /**
+ * Login kode/barcode untuk wallet yang memakai akun login: server mengirim sesi login asli.
+ * false = sesi tidak bisa dipasang, jadi akun tidak boleh dianggap login.
+ */
+export async function adoptServerSession(session: { access_token?: string; refresh_token?: string } | null | undefined): Promise<boolean> {
+  if (!session?.access_token || !session.refresh_token) return true; // wallet lama: tidak memakai sesi login
+  const { data, error } = await supabase.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+  if (error || !data.session) { console.error("[adoptServerSession]", error); return false; }
+  localStorage.setItem(WALLET_AUTH_FLAG, data.session.user.id);
+  return true;
+}
+
+/**
  * Secure claim: links an existing wallet to the signed-in login account.
  * Server requires a verified login email AND the old wallet password, and the emails must match.
  */

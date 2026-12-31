@@ -44,7 +44,7 @@ import ProfileSecurityTop from "@/components/security/ProfileSecurityTop";
 import AccountAvatar from "@/components/AccountAvatar";
 import { formatWib } from "@/components/security/loginHistoryFormat";
 import { checkWalletSession, mustLoginAgain, readReloginHint, clearReloginHint, saveReloginHint } from "@/lib/walletSession";
-import { linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, authEmail, MIN_PASSWORD_LENGTH, watchEmailDelivery, type EmailDelivery } from "@/lib/authBridge";
+import { adoptServerSession, linkWallet, claimLink, signOutWalletAuth, signOutWalletAuthEverywhere, friendlyAuthError, WALLET_AUTH_PENDING, markWalletAuthPending, readOAuthReturnError, friendlyOAuthReturnError, isSessionFromThisLogin, notifyPasswordChanged, authEmail, MIN_PASSWORD_LENGTH, watchEmailDelivery, type EmailDelivery } from "@/lib/authBridge";
 
 type FnData = { error?: string } | null | undefined;
 function fnErrorContext(error: unknown): Response | undefined {
@@ -648,6 +648,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
       setTwoFA({ stage: "verify", mode: "code", code, sig });
       return;
     }
+    if (!(await adoptServerSession(data?.session))) { toast({ title: "Login gagal", description: "Sesi login tidak bisa dibuka. Coba lagi.", variant: "destructive" }); return; }
     rememberDeviceToken(data); finalizeLogin(data.user, "");
   }
 
@@ -731,6 +732,7 @@ export default function BalanceAuth({ onLogin, onLogout, currentUser, openTwoFaS
     if (error || data?.error) {
       toast({ title: (await readServerError(error, data)) || "Kode 2FA salah", variant: "destructive" }); return;
     }
+    if (!(await adoptServerSession(data?.session))) { toast({ title: "Login gagal", description: "Sesi login tidak bisa dibuka. Coba lagi.", variant: "destructive" }); return; }
     rememberDeviceToken(data); finalizeLogin(data.user, twoFA.loginId || "");
   }
 
