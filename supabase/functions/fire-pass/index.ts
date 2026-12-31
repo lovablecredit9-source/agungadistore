@@ -208,6 +208,12 @@ async function getOrCreateProgress(admin: any, visitorId: string, seasonId: stri
     .or(ub_id ? `visitor_id.eq.${visitorId},user_balance_id.eq.${ub_id}` : `visitor_id.eq.${visitorId}`)
     .maybeSingle();
   if (existing) {
+    // Membership+ / ++: akses penuh + token per periode, sekali saja (dicatat di database)
+    try {
+      const { data: sync } = await admin.rpc("store_membership_firepass_sync", { p_progress: existing.id });
+      if (sync?.premium) existing.is_premium = true;
+      if (sync?.tokens) existing.badges = (existing.badges || 0) + Number(sync.tokens);
+    } catch (_) { /* bonus dicoba lagi pada kunjungan berikutnya */ }
     // Auto-enable premium jika free_premium_enabled
     const { data: s } = await admin.from("fire_pass_seasons").select("free_premium_enabled").eq("id", seasonId).maybeSingle();
     if (s?.free_premium_enabled && !existing.is_premium) {
@@ -225,6 +231,13 @@ async function getOrCreateProgress(admin: any, visitorId: string, seasonId: stri
     is_premium: !!s?.free_premium_enabled,
     premium_activated_at: s?.free_premium_enabled ? new Date().toISOString() : null,
   }).select().single();
+  if (created) {
+    try {
+      const { data: sync } = await admin.rpc("store_membership_firepass_sync", { p_progress: created.id });
+      if (sync?.premium) created.is_premium = true;
+      if (sync?.tokens) created.badges = (created.badges || 0) + Number(sync.tokens);
+    } catch (_) { /* dicoba lagi nanti */ }
+  }
   return created;
 }
 
@@ -505,7 +518,7 @@ Deno.serve(async (req) => {
       const progress = await getOrCreateProgress(admin, visitorId, season.id);
       if (progress.is_premium) return Response.json({ error: "Sudah Premium" }, { status: 400, headers: corsHeaders });
 
-      const evtPct = await getEventDiscountPct(admin); // diskon event global (mis. Tahun Baru)
+      const evtPct = await getEventDiscountPct(admin, visitorId); // diskon event global (mis. Tahun Baru)
       const pGems = applyEventDiscount(Number(season.price_gems), evtPct).final;
       const pSaldo = applyEventDiscount(Number(season.price_saldo_in), evtPct).final;
       if (method === "gems") {
@@ -535,7 +548,7 @@ Deno.serve(async (req) => {
       if (!season) return Response.json({ error: "no active season" }, { status: 400, headers: corsHeaders });
       const progress = await getOrCreateProgress(admin, visitorId, season.id);
 
-      const proEvtPct = await getEventDiscountPct(admin); // diskon event global (mis. Tahun Baru)
+      const proEvtPct = await getEventDiscountPct(admin, visitorId); // diskon event global (mis. Tahun Baru)
       const priceSaldo = applyEventDiscount(season.pro_price_saldo_in ?? 30000, proEvtPct).final;
       const priceGems = applyEventDiscount(season.pro_price_gems ?? 500, proEvtPct).final;
 

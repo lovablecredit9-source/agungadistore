@@ -5,15 +5,17 @@ interface Props {
   className?: string;
   showText?: boolean;
   tier?: "premium" | "plus" | "plusplus";
+  /** Efek glow/api tier; pengguna bisa mematikannya. */
+  effect?: boolean;
 }
 
-export default function PremiumBadge({ size = "sm", className = "", showText = true, tier = "premium" }: Props) {
+export default function PremiumBadge({ size = "sm", className = "", showText = true, tier = "premium", effect = true }: Props) {
   const px = size === "xs" ? "px-1.5 py-0.5 text-[8px]" : size === "md" ? "px-2.5 py-1 text-[11px]" : "px-2 py-0.5 text-[9px]";
   const ic = size === "xs" ? "w-2.5 h-2.5" : size === "md" ? "w-3.5 h-3.5" : "w-3 h-3";
-  if (tier === "plusplus") return <span className={`inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-gradient-to-r from-amber-600 via-violet-700 to-amber-700 font-black text-white ${px} ${className}`} title="Membership++"><span aria-hidden>🔱</span>{showText && <span>MEMBERSHIP++</span>}</span>;
+  if (tier === "plusplus") return <span className={`inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-gradient-to-r from-amber-600 via-violet-700 to-amber-700 font-black text-white ${effect ? "member-fire shadow-[0_0_12px_rgba(251,146,60,0.7)]" : ""} ${px} ${className}`} title="Membership++"><span aria-hidden>🔱</span>{effect && <span aria-hidden>🔥</span>}{showText && <span>MEMBERSHIP++</span>}</span>;
   if (tier === "plus") {
     return (
-      <span className={`inline-flex items-center gap-1 rounded-full border border-violet-300/50 bg-gradient-to-r from-cyan-500 via-violet-500 to-fuchsia-500 font-black uppercase tracking-wide text-white shadow-[0_0_10px_rgba(139,92,246,0.5)] ${px} ${className}`} title="Membership+">
+      <span className={`inline-flex items-center gap-1 rounded-full border border-violet-300/50 bg-gradient-to-r from-cyan-500 via-violet-500 to-fuchsia-500 font-black uppercase tracking-wide text-white ${effect ? "shadow-[0_0_10px_rgba(139,92,246,0.5)]" : ""} ${px} ${className}`} title="Membership+">
         <Gem className={ic} />
         {showText && <span>MEMBERSHIP+</span>}
       </span>

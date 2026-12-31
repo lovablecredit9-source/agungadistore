@@ -1,4 +1,4 @@
-import { getEventDiscountPct } from "../_shared/event-discount.ts";
+import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { discountedMembershipPrice, pickBestDiscount, type MembershipDiscount } from "../_shared/membership-discount.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
@@ -410,7 +410,7 @@ Deno.serve(async (req) => {
       if (!resErr && reserved) usedDiscount = candidate;
     }
     const releaseDiscount = async () => { if (usedDiscount) await admin.from("streak_membership_discounts").update({ used_at: null }).eq("id", usedDiscount.id); };
-    const { final: price, cut: discountCut } = discountedMembershipPrice(basePrice, usedDiscount ? usedDiscount.discount_percent : eventPct);
+    const { final: price, cut: discountCut } = usedDiscount ? discountedMembershipPrice(basePrice, usedDiscount.discount_percent) : applyEventDiscount(basePrice, eventPct);
 
     // Saldo IN (game_balance) hanya untuk produk toko. Membership wajib Saldo Utama.
     if (mainAmount < price) {

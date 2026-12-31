@@ -1,4 +1,11 @@
 # Seller Center roadmap
+## Membership V4 + New Year Sale 2027 (31 Des 2026)
+- [x] Harga Membership 30/90/180 hari; bonus harian & bulanan otomatis dengan catatan anti-ganda; Fire Pass, Anon Chat, Storage 5/20 GB, tiket Lucky Draw, kupon Server Luck x8, Streak Protector, Skip Quest mingguan; bonus deposit 30/50% dengan batas; diskon top-up 25/50%; efek nama; Riwayat Eksklusif; Bonus Storage.
+- [x] Event 3 hari WIB 99/50/20% dengan batas potongan admin; voucher Rp2.000, Storage 20 GB, Membership+ gratis 10 akun pertama; halaman Event; pantauan admin. Diuji dengan akun uji (uji dibatalkan, tanpa data tersisa).
+- [ ] Diskon umum Membership 10/30% baru berlaku di: Server Luck, tiket Lucky Draw, Fire Pass, Kredit Game, dan produk toko pilihan admin. Belum: Storage Musik, Anon Chat Premium, Season/Streak Pass, Premium Quest, Power Pack, game untung-untungan, toko koin/gem, sewa bot.
+- [ ] Batas potongan event belum berlaku pada harga yang dihitung di database untuk Storage Musik, Kredit Game, paket Streak, Confess, Booster Poin, Streak Freeze; batas jumlah transaksi per akun hanya berlaku di jalur yang mengenali akun (Gems, Koin Streak, Server Luck, Lucky Draw, Fire Pass, Kredit Game).
+- [ ] Skip Quest baru untuk quest mingguan; Streak Protector diberikan sebagai item (tanpa riwayat pemakaian khusus); pratinjau bonus deposit di layar deposit masih menampilkan 10%; label diskon di Lucky Draw/Server Luck menyebut "event" walau berasal dari Membership.
+- [ ] Belum diuji dengan akun asli: klaim hadiah pada 1 Jan (diuji lewat simulasi tanggal), email bonus sampai ke kotak masuk, tombol Skip Quest & kupon di layar, panel admin event di browser, pembelian Gems/Koin dengan diskon member lewat PIN.
 ## Login premium, 2FA opsional, email transaksi (30 Des 2026)
 - [x] 2FA opsional di semua jalur (web, kode/barcode, token WA, Google, bot WA, bot Telegram, pemeriksaan saldo); akun yang sudah mengaktifkan 2FA tetap wajib kode. Diuji ke server dengan akun uji.
 - [x] Layar login tanpa tombol ganda, lupa sandi sebagai tampilan sendiri, form daftar (konfirmasi sandi, indikator kekuatan, persetujuan), layar kode 2FA di atas navigasi bawah. Diuji di lebar 360.

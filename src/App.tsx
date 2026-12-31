@@ -18,6 +18,7 @@ import DiamondRoyale from "./pages/DiamondRoyale.tsx";
 import LuckyRoyaleHub from "./pages/LuckyRoyaleHub.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 import Terms from "./pages/Terms.tsx";
+import NewYearEvent from "./pages/NewYearEvent.tsx";
 import PinPromptHost from "@/components/security/PinPromptHost";
 
 const queryClient = new QueryClient();
@@ -85,6 +86,7 @@ const App = () => (
             <Route path="/luck-royale-nyawa" element={<LuckRoyaleNyawa />} />
             <Route path="/diamond-royale" element={<DiamondRoyale />} />
             <Route path="/lucky-royale" element={<LuckyRoyaleHub />} />
+            <Route path="/event-tahun-baru" element={<NewYearEvent />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

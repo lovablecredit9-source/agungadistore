@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
+import { accountPinVisitorId } from "../_shared/pin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,7 +44,15 @@ Deno.serve(async (req) => {
         admin.from("weekly_quests").select("*").eq("is_active", true).order("sort_order", { ascending: true }),
         admin.from("weekly_quest_progress").select("*").eq("visitor_id", visitorId).eq("week_start", weekStart),
       ]);
-      return Response.json({ weekStart, quests: quests ?? [], progress: progress ?? [] }, { headers: corsHeaders });
+      // Sisa Skip Quest dari Membership+ / ++ (kuota per periode, dicatat di database)
+      let skipLeft = 0;
+      const { data: active } = await admin.rpc("get_active_user_balance_id", { p_visitor_id: visitorId });
+      const ub = active || (await admin.from("user_balances").select("id").eq("visitor_id", visitorId).maybeSingle()).data?.id;
+      if (ub) {
+        const { data: perks } = await admin.from("store_member_perks").select("granted, used").eq("user_balance_id", ub).eq("kind", "skip_quest").gt("expires_at", new Date().toISOString());
+        skipLeft = (perks || []).reduce((n: number, r: any) => n + Math.max(0, r.granted - r.used), 0);
+      }
+      return Response.json({ weekStart, quests: quests ?? [], progress: progress ?? [], skipLeft }, { headers: corsHeaders });
     }
 
     if (action === "track") {
@@ -90,6 +100,17 @@ Deno.serve(async (req) => {
         updated++;
       }
       return Response.json({ updated }, { headers: corsHeaders });
+    }
+
+    if (action === "skip") {
+      const { visitorId, questId } = body;
+      if (!visitorId || !/^[0-9a-f-]{36}$/i.test(String(questId || ""))) return Response.json({ error: "visitorId & questId required" }, { status: 400, headers: corsHeaders });
+      const identity = await resolveWalletIdentity(req, admin, await accountPinVisitorId(admin, String(visitorId)));
+      if (!identity.ok) return Response.json({ error: identity.error, needLogin: true }, { status: identity.status, headers: corsHeaders });
+      const { data, error } = await admin.rpc("store_member_skip_weekly", { p_ub: identity.walletId, p_visitor_id: String(visitorId), p_quest: questId, p_week: getWeekStartWIB() });
+      if (error) return Response.json({ error: "Skip Quest gagal diproses. Kuota tidak berkurang." }, { status: 500, headers: corsHeaders });
+      if (!data?.ok) return Response.json({ error: data?.error || "Skip Quest tidak tersedia" }, { status: 400, headers: corsHeaders });
+      return Response.json({ success: true, remaining: data.remaining ?? null }, { headers: corsHeaders });
     }
 
     if (action === "claim") {

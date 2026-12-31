@@ -143,7 +143,7 @@ Deno.serve(async (req) => {
       const tickets = await getOrCreateTickets(visitorId);
       const luck = await getActiveLuck(visitorId);
       const claimed = await getClaimedPromosToday(visitorId);
-      const evPct = await getEventDiscountPct(supabase);
+      const evPct = await getEventDiscountPct(supabase, visitorId);
       const promos = PROMOS.map((p) => ({ ...p, list_cost: p.cost, cost: applyEventDiscount(p.cost, evPct).final, available: !claimed.includes(p.code) }));
       return new Response(JSON.stringify({ tickets, luck, promos, event_pct: evPct }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
@@ -160,7 +160,7 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: "Promo ini sudah kamu beli hari ini. Coba lagi besok." }), { status: 400, headers: corsHeaders });
       }
 
-      const evPct = await getEventDiscountPct(supabase);
+      const evPct = await getEventDiscountPct(supabase, visitorId);
       const promoCost = applyEventDiscount(promo.cost, evPct).final;
       const { data: totalGems } = await supabase.rpc("get_account_gems", { p_visitor_id: visitorId });
       if ((totalGems || 0) < promoCost) {
@@ -203,7 +203,7 @@ Deno.serve(async (req) => {
       if (!pkg) return new Response(JSON.stringify({ error: "Paket tidak ditemukan" }), { status: 404, headers: corsHeaders });
 
       const ticketsRow = await getOrCreateTickets(visitorId);
-      const evPct = await getEventDiscountPct(supabase);
+      const evPct = await getEventDiscountPct(supabase, visitorId);
       const effectiveCost = applyEventDiscount(pkg.cost_amount, evPct).final;
 
       if (pkg.cost_currency === "gems") {

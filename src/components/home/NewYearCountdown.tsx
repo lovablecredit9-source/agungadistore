@@ -1,4 +1,5 @@
 import { PartyPopper, Sparkles, Timer } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useDiscountEvent } from "@/hooks/useDiscountEvent";
 import { countdownParts, formatWib, pad2 } from "@/lib/discountEvent";
 
@@ -53,7 +54,7 @@ export default function NewYearCountdown({ onShop }: { onShop?: () => void }) {
             <p className="mt-1 text-[12px] leading-snug text-white/80">
               {active
                 ? "Semua pembelian di Lucky Royale, membership, Gem, kredit, bundel & layanan lain dipotong otomatis. Produk toko/admin tidak termasuk."
-                : `Diskon ${event.percent}% untuk semua pembelian aktif otomatis tepat 1 Januari 2027 pukul 00:00 WIB selama 1 hari.`}
+                : `Diskon ${event.percent}% aktif otomatis ${formatWib(event.starts_at)}. Tiga hari: 99% (1 Jan), 50% (2 Jan), 20% (3 Jan), plus hadiah klaim di halaman Event.`}
             </p>
           </div>
         </div>
@@ -71,6 +72,9 @@ export default function NewYearCountdown({ onShop }: { onShop?: () => void }) {
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-[10.5px] text-white/60">{active ? `Sampai ${formatWib(event.ends_at)}` : `Mulai ${formatWib(event.starts_at)}`}</p>
+          <Link to="/event-tahun-baru" className="inline-flex min-h-11 items-center rounded-full border border-amber-200/50 bg-white/10 px-4 text-xs font-black text-amber-100 active:scale-95">
+            🎁 Buka Event
+          </Link>
           {onShop && (
             <button type="button" onClick={onShop} className="min-h-11 rounded-full bg-gradient-to-r from-amber-300 to-orange-400 px-4 text-xs font-black text-[#1b0f3d] shadow active:scale-95">
               {active ? "Belanja sekarang" : "Lihat promo"}

@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
     }
 
     // Diskon event global (mis. Tahun Baru) dihitung di server.
-    const finalPrice = applyEventDiscount(pkg.price, await getEventDiscountPct(admin)).final;
+    const finalPrice = applyEventDiscount(pkg.price, await getEventDiscountPct(admin, visitorId, "coins")).final; // event atau diskon top-up Membership
 
     // Verify PIN
     if (!pin) return Response.json({ error: "PIN diperlukan", needPin: true }, { status: 403, headers: corsHeaders });

@@ -25,11 +25,11 @@ export type GemOrder =
   | { ok: false; error: string };
 
 /** `eventPct`: diskon event global (0 = harga normal); dihitung per satuan, dibulatkan ke bawah. */
-export function computeGemOrder(pkg: GemPackageLike, quantity: number, eventPct = 0): GemOrder {
+export function computeGemOrder(pkg: GemPackageLike, quantity: number, eventPct = 0, maxCut: number | null = null): GemOrder {
   const listUnitPrice = Math.trunc(Number(pkg.price));
   if (!Number.isSafeInteger(listUnitPrice) || listUnitPrice <= 0) return { ok: false, error: "Harga paket tidak valid" };
-  const pct = Math.min(90, Math.max(0, Math.round(Number(eventPct) || 0)));
-  const unitPrice = Math.max(1, listUnitPrice - Math.floor((listUnitPrice * pct) / 100));
+  const pct = Math.min(99, Math.max(0, Math.round(Number(eventPct) || 0)));
+  const unitPrice = Math.max(1, listUnitPrice - Math.min(Math.floor((listUnitPrice * pct) / 100), maxCut != null && maxCut > 0 ? maxCut : Number.MAX_SAFE_INTEGER));
   const q = clampGemQuantity(quantity);
   return {
     ok: true,

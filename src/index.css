@@ -1856,3 +1856,10 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
 .ny-burst { animation: ny-burst 2.6s ease-out infinite; }
 .ny-glow { animation: ny-glow 5s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .ny-burst, .ny-glow { animation: none; } .ny-burst { opacity: 0.6; } }
+
+/* Efek api Membership++: ringan (hanya filter), mati bila pengguna meminta gerak dikurangi. */
+@layer utilities {
+  @keyframes member-fire { 0%, 100% { filter: brightness(1) drop-shadow(0 0 2px rgba(251, 146, 60, 0.5)); } 50% { filter: brightness(1.18) drop-shadow(0 0 6px rgba(251, 146, 60, 0.9)); } }
+  .member-fire { animation: member-fire 2.4s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .member-fire { animation: none; } }
+}

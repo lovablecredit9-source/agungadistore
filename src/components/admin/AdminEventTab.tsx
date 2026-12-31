@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
+import AdminNewYearMonitor from "./AdminNewYearMonitor";
 import { countdownParts, eventPhase, eventPrice, formatWib, pad2, type DiscountEventRow } from "@/lib/discountEvent";
 
 const COVERED = [
@@ -29,6 +30,9 @@ const toLocalWib = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toI
 const fromLocalWib = (v: string) => new Date(Date.parse(v + ":00Z") - 7 * 3600_000).toISOString();
 
 export default function AdminEventTab() {
+  const [eventId, setEventId] = useState("new-year-2027");
+  const [maxCut, setMaxCut] = useState("");
+  const [maxTx, setMaxTx] = useState("");
   const [row, setRow] = useState<DiscountEventRow | null>(null);
   const [title, setTitle] = useState("");
   const [percent, setPercent] = useState(50);
@@ -39,12 +43,13 @@ export default function AdminEventTab() {
   const [now, setNow] = useState(() => Date.now());
 
   const load = async () => {
-    const { data } = await supabase.from("discount_events").select("id, title, percent, starts_at, ends_at, enabled").eq("id", "new-year-2027").maybeSingle();
+    const { data } = await supabase.from("discount_events").select("id, title, percent, starts_at, ends_at, enabled, max_cut, max_tx_per_account").eq("id", eventId).maybeSingle();
     if (!data) return;
-    const r = data as DiscountEventRow;
+    const r = data as DiscountEventRow & { max_tx_per_account: number | null };
+    setMaxCut(r.max_cut ? String(r.max_cut) : ""); setMaxTx(r.max_tx_per_account ? String(r.max_tx_per_account) : "");
     setRow(r); setTitle(r.title); setPercent(r.percent); setStarts(toLocalWib(r.starts_at)); setEnds(toLocalWib(r.ends_at)); setEnabled(r.enabled);
   };
-  useEffect(() => { load(); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { load(); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [eventId]);
 
   const save = async () => {
     if (!row) return;
@@ -52,8 +57,10 @@ export default function AdminEventTab() {
     const { error } = await supabase.rpc("admin_save_discount_event", {
       p_id: row.id, p_title: title, p_percent: percent, p_starts: fromLocalWib(starts), p_ends: fromLocalWib(ends), p_enabled: enabled,
     });
+    // Batas kerugian: potongan maksimal per transaksi & jumlah transaksi diskon per akun (kosong = tanpa batas)
+    const limits = error ? { error } : await supabase.rpc("admin_set_event_limits", { p_id: row.id, p_max_cut: maxCut ? Number(maxCut) : null, p_max_tx: maxTx ? Number(maxTx) : null });
     setSaving(false);
-    if (error) { toast.error(error.message || "Gagal menyimpan event"); return; }
+    if (error || limits.error) { toast.error((error || limits.error)?.message || "Gagal menyimpan event"); return; }
     toast.success("Event diskon disimpan");
     load();
   };
@@ -82,23 +89,34 @@ export default function AdminEventTab() {
         {row && <p className="mt-1 text-[11px] text-white/60">{formatWib(row.starts_at)} → {formatWib(row.ends_at)}</p>}
       </div>
 
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Hari event">
+        {[["new-year-2027", "1 Januari"], ["new-year-2027-d2", "2 Januari"], ["new-year-2027-d3", "3 Januari"]].map(([id, label]) => (
+          <Button key={id} role="tab" aria-selected={eventId === id} variant={eventId === id ? "default" : "outline"} className="min-h-11" onClick={() => setEventId(id)}>{label}</Button>
+        ))}
+      </div>
       <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
         <div className="space-y-1.5"><Label htmlFor="ev-title">Judul event</Label><Input id="ev-title" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="space-y-1.5"><Label htmlFor="ev-pct">Diskon (%)</Label><Input id="ev-pct" type="number" min={1} max={90} value={percent} onChange={(e) => setPercent(Number(e.target.value))} /></div>
+          <div className="space-y-1.5"><Label htmlFor="ev-pct">Diskon (%)</Label><Input id="ev-pct" type="number" min={1} max={99} value={percent} onChange={(e) => setPercent(Number(e.target.value))} /></div>
           <div className="space-y-1.5"><Label htmlFor="ev-start">Mulai (WIB)</Label><Input id="ev-start" type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="ev-end">Selesai (WIB)</Label><Input id="ev-end" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} /></div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5"><Label htmlFor="ev-maxcut">Potongan maksimal per transaksi (Rp)</Label><Input id="ev-maxcut" type="number" min={0} placeholder="Kosong = tanpa batas" value={maxCut} onChange={(e) => setMaxCut(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="ev-maxtx">Maks. transaksi diskon per akun</Label><Input id="ev-maxtx" type="number" min={0} placeholder="Kosong = tanpa batas" value={maxTx} onChange={(e) => setMaxTx(e.target.value)} /></div>
         </div>
         <div className="flex items-center justify-between rounded-xl bg-muted/50 p-3">
           <div><p className="text-sm font-bold">Event aktif</p><p className="text-[11px] text-muted-foreground">Matikan untuk membatalkan diskon sepenuhnya.</p></div>
           <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Event aktif" />
         </div>
-        <p className="text-[11px] text-muted-foreground">Contoh harga: Rp 25.000 → Rp {eventPrice(25000, percent).toLocaleString("id-ID")}. Lucky Royale membatasi diskon spin maksimal 50%.</p>
+        <p className="text-[11px] text-muted-foreground">Contoh harga: Rp 25.000 → Rp {eventPrice(25000, percent, maxCut ? Number(maxCut) : null).toLocaleString("id-ID")}; Rp 499.900 → Rp {eventPrice(499900, percent, maxCut ? Number(maxCut) : null).toLocaleString("id-ID")}. Voucher spin Lucky Royale tetap maksimal 50%; diskon event tidak ditumpuk dengan diskon lain.</p>
         <div className="flex gap-2">
           <Button onClick={save} disabled={saving || !row} className="min-h-11 flex-1"><Save className="mr-1.5 h-4 w-4" />{saving ? "Menyimpan…" : "Simpan event"}</Button>
           <Button variant="outline" onClick={load} className="min-h-11" aria-label="Muat ulang"><RefreshCw className="h-4 w-4" /></Button>
         </div>
       </div>
+
+      <AdminNewYearMonitor />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">

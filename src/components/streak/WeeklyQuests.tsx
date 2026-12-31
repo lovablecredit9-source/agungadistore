@@ -35,6 +35,8 @@ export default function WeeklyQuests({ visitorId, onUpdate }: Props) {
   const [quests, setQuests] = useState<Quest[]>([]);
   const [progress, setProgress] = useState<QProgress[]>([]);
   const [weekStart, setWeekStart] = useState("");
+  const [skipLeft, setSkipLeft] = useState(0);
+  const [skipping, setSkipping] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -46,6 +48,7 @@ export default function WeeklyQuests({ visitorId, onUpdate }: Props) {
       setQuests((data as any).quests || []);
       setProgress((data as any).progress || []);
       setWeekStart((data as any).weekStart);
+      setSkipLeft(Number((data as any).skipLeft) || 0);
     } catch (e) {
       console.error(e);
     } finally {
@@ -54,6 +57,23 @@ export default function WeeklyQuests({ visitorId, onUpdate }: Props) {
   };
 
   useEffect(() => { if (visitorId) load(); }, [visitorId]);
+
+  // Skip Quest: kuota Membership+ / ++ per periode, dipotong dan dicatat di server.
+  const handleSkip = async (questId: string) => {
+    setSkipping(questId);
+    try {
+      const { data, error } = await supabase.functions.invoke("weekly-quest", { body: { action: "skip", visitorId, questId } });
+      let message = (data as any)?.error;
+      if (error) { try { message = (await (error as any).context.clone().json()).error; } catch { message = message || "Koneksi bermasalah"; } }
+      if (error || message) throw new Error(message);
+      toast({ title: "⏭️ Quest dilewati", description: "Quest selesai. Klaim hadiahnya sekarang." });
+      load();
+    } catch (e) {
+      toast({ title: "Skip Quest gagal", description: e instanceof Error ? e.message : "Error", variant: "destructive" });
+    } finally {
+      setSkipping(null);
+    }
+  };
 
   const handleClaim = async (questId: string) => {
     setClaiming(questId);
@@ -131,6 +151,11 @@ export default function WeeklyQuests({ visitorId, onUpdate }: Props) {
                 <Progress value={pct} className="h-1.5 flex-1" />
                 <span className="text-[9px] font-black text-white/80 shrink-0">{cur}/{q.target_value}</span>
               </div>
+              {!completed && skipLeft > 0 && (
+                <Button variant="outline" onClick={() => handleSkip(q.id)} disabled={skipping === q.id} className="mt-1.5 min-h-9 w-full border-white/30 bg-white/10 text-[10px] font-black text-white hover:bg-white/20">
+                  {skipping === q.id ? <Loader2 className="h-3 w-3 animate-spin" /> : `⏭️ Skip Quest (sisa ${skipLeft})`}
+                </Button>
+              )}
               {completed && !claimed && (
                 <Button
                   onClick={() => handleClaim(q.id)}

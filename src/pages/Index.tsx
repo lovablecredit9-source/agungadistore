@@ -25,6 +25,7 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import StoreAITab from "@/components/StoreAITab";
 import ConfessTab from "@/components/ConfessTab";
 import PremiumBadge from "@/components/PremiumBadge";
+import { MemberName } from "@/components/membership/MembershipV4Panels";
 import { useStorePremium, usePremiumBenefits } from "@/hooks/useStorePremium";
 import { flashAccessible, memberPrice } from "@/components/premium/premiumBenefits";
 import { useStorePlus } from "@/hooks/useStorePlus";
@@ -4267,7 +4268,8 @@ const Index = () => {
                         <div className="min-w-0">
                           <p className="text-[10.5px] text-muted-foreground font-medium">Akun</p>
                           <p className="text-[14px] font-semibold text-foreground truncate tracking-tight flex items-center gap-1">
-                            {userBalance.username}
+                            <MemberName name={userBalance.username} tier={storePlus.tier} effect={!storePlus.effectOff} className="truncate" />
+                            {storePlus.tier !== "none" && <PremiumBadge tier={storePlus.tier} size="xs" showText={false} effect={!storePlus.effectOff} />}
                           </p>
                           <p className="text-[11px] text-muted-foreground truncate">{userBalance.phone}</p>
                         </div>

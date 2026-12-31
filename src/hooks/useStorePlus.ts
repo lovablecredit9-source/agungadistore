@@ -16,12 +16,14 @@ export interface PlusVoucher { code: string; amount: number; min_purchase: numbe
 export interface PlusHistory { type: string; summary: string | null; at: string }
 export interface PlusState {
   tier: MemberTier; plusExpiresAt: string | null; plusPlanName: string | null; plusDaysLeft: number;
+  /** Pengguna mematikan efek nama/badge (disimpan di akun). */
+  effectOff: boolean;
   config: PlusConfig | null;
   claims: { weekly: boolean; monthly: boolean; vouchers: boolean; giftbox: boolean };
   vouchers: PlusVoucher[]; history: PlusHistory[];
 }
 
-const EMPTY: PlusState = { tier: "none", plusExpiresAt: null, plusPlanName: null, plusDaysLeft: 0, config: null, claims: { weekly: false, monthly: false, vouchers: false, giftbox: false }, vouchers: [], history: [] };
+const EMPTY: PlusState = { effectOff: false, tier: "none", plusExpiresAt: null, plusPlanName: null, plusDaysLeft: 0, config: null, claims: { weekly: false, monthly: false, vouchers: false, giftbox: false }, vouchers: [], history: [] };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function parsePlusState(raw: any): PlusState {
@@ -30,6 +32,7 @@ export function parsePlusState(raw: any): PlusState {
   const tier: MemberTier = info.tier === "plusplus" ? "plusplus" : info.tier === "plus" ? "plus" : info.tier === "premium" ? "premium" : "none";
   const c = raw.claims || {};
   return {
+    effectOff: info.effect_off === true,
     tier, plusExpiresAt: info.plus_expires_at ?? null, plusPlanName: info.plus_plan_name ?? null, plusDaysLeft: Number(info.plus_days_left) || 0,
     config: raw.config ?? null,
     claims: { weekly: !!c.weekly, monthly: !!c.monthly, vouchers: !!c.vouchers, giftbox: !!c.giftbox },

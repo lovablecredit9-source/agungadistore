@@ -4119,6 +4119,8 @@ export type Database = {
           enabled: boolean
           ends_at: string
           id: string
+          max_cut: number | null
+          max_tx_per_account: number | null
           percent: number
           starts_at: string
           title: string
@@ -4129,6 +4131,8 @@ export type Database = {
           enabled?: boolean
           ends_at: string
           id: string
+          max_cut?: number | null
+          max_tx_per_account?: number | null
           percent: number
           starts_at: string
           title: string
@@ -4138,6 +4142,8 @@ export type Database = {
           enabled?: boolean
           ends_at?: string
           id?: string
+          max_cut?: number | null
+          max_tx_per_account?: number | null
           percent?: number
           starts_at?: string
           title?: string
@@ -11703,6 +11709,43 @@ export type Database = {
         }
         Relationships: []
       }
+      store_member_benefit_grants: {
+        Row: {
+          created_at: string
+          id: string
+          items: NonNullable<Json>
+          kind: string
+          period_key: string
+          summary: string
+          tier: string
+          user_balance_id: string
+          visitor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          items?: NonNullable<Json>
+          kind: string
+          period_key: string
+          summary: string
+          tier?: string
+          user_balance_id: string
+          visitor_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          items?: NonNullable<Json>
+          kind?: string
+          period_key?: string
+          summary?: string
+          tier?: string
+          user_balance_id?: string
+          visitor_id?: string
+        }
+        Relationships: []
+      }
       store_member_gifts: {
         Row: {
           buyer_id: string
@@ -11774,6 +11817,40 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      store_member_perks: {
+        Row: {
+          created_at: string
+          expires_at: string
+          granted: number
+          id: string
+          kind: string
+          period_key: string
+          used: number
+          user_balance_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at: string
+          granted: number
+          id?: string
+          kind: string
+          period_key: string
+          used?: number
+          user_balance_id: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          granted?: number
+          id?: string
+          kind?: string
+          period_key?: string
+          used?: number
+          user_balance_id?: string
+        }
+        Relationships: []
       }
       store_premium_plans: {
         Row: {
@@ -16544,6 +16621,7 @@ export type Database = {
           id: string
           last_seen_at: string | null
           login_code: string | null
+          member_effect_off: boolean
           name_change_count: number
           name_change_period: string | null
           password_hash: string | null
@@ -16568,6 +16646,7 @@ export type Database = {
           id?: string
           last_seen_at?: string | null
           login_code?: string | null
+          member_effect_off?: boolean
           name_change_count?: number
           name_change_period?: string | null
           password_hash?: string | null
@@ -16591,6 +16670,7 @@ export type Database = {
           id?: string
           last_seen_at?: string | null
           login_code?: string | null
+          member_effect_off?: boolean
           name_change_count?: number
           name_change_period?: string | null
           password_hash?: string | null
@@ -17902,6 +17982,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      _member_period: {
+        Args: { p_tier: string; p_visitor_id: string }
+        Returns: Record<string, unknown>
+      }
       _music_storage_active_mb: {
         Args: { p_visitor_id: string }
         Returns: number
@@ -17938,6 +18022,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      _store_membership_v4_defaults: { Args: { p_tier: string }; Returns: Json }
       _streak_active_until: { Args: { p_visitor_id: string }; Returns: string }
       _streak_autoclaim: { Args: { p_visitor_id: string }; Returns: undefined }
       _ticket_owner_ok: {
@@ -17950,6 +18035,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      _tier_label: { Args: { p_tier: string }; Returns: string }
       add_account_credits: {
         Args: { p_amount: number; p_visitor_id: string }
         Returns: number
@@ -17982,6 +18068,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      admin_new_year_report: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_order_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_post_like: {
         Args: { p_liked: boolean; p_post_id: string }
@@ -18013,6 +18100,11 @@ export type Database = {
         }
         Returns: Json
       }
+      admin_set_event_limits: {
+        Args: { p_id: string; p_max_cut: number; p_max_tx: number }
+        Returns: Json
+      }
+      admin_set_new_year_config: { Args: { p_config: Json }; Returns: Json }
       admin_set_product_plus_eligible: {
         Args: { p_on: boolean; p_product_id: string }
         Returns: boolean
@@ -18408,6 +18500,11 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      event_discount_cut: { Args: { p_price: number }; Returns: number }
+      event_discount_info: {
+        Args: { p_kind?: string; p_visitor_id: string }
+        Returns: Json
+      }
       event_discount_pct: { Args: Record<PropertyKey, never>; Returns: number }
       event_discount_pct_at: { Args: { p_at: string }; Returns: number }
       galau_end_session: {
@@ -18609,6 +18706,10 @@ export type Database = {
         Args: { p_ids: string[]; p_visitor_id: string }
         Returns: undefined
       }
+      member_purchase_pct: {
+        Args: { p_kind?: string; p_visitor_id: string }
+        Returns: number
+      }
       music_feed: { Args: { p_limit?: number }; Returns: Json }
       music_home_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       music_storage_quote: {
@@ -18618,6 +18719,13 @@ export type Database = {
       my_active_user_balance_id: {
         Args: { p_visitor_id: string }
         Returns: string
+      }
+      new_year_claim: { Args: { p_kind: string; p_ub: string }; Returns: Json }
+      new_year_config: { Args: Record<PropertyKey, never>; Returns: Json }
+      new_year_state: { Args: { p_ub: string }; Returns: Json }
+      new_year_voucher_sweep: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       pin_account_visitor_id: {
         Args: { p_visitor_id: string }
@@ -18939,6 +19047,23 @@ export type Database = {
         }
         Returns: Json
       }
+      store_member_skip_weekly: {
+        Args: {
+          p_quest: string
+          p_ub: string
+          p_visitor_id: string
+          p_week: string
+        }
+        Returns: Json
+      }
+      store_member_use_perk: {
+        Args: { p_kind: string; p_note: string; p_ref: string; p_ub: string }
+        Returns: Json
+      }
+      store_membership_benefits_tick: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       store_membership_claim: {
         Args: { p_kind: string; p_visitor_id: string }
         Returns: Json
@@ -18947,6 +19072,12 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      store_membership_extras: { Args: { p_ub: string }; Returns: Json }
+      store_membership_firepass_sync: {
+        Args: { p_progress: string }
+        Returns: Json
+      }
+      store_membership_grant: { Args: { p_ub: string }; Returns: Json }
       store_membership_purchase: {
         Args: {
           p_buyer: string

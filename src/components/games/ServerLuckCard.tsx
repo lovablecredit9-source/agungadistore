@@ -19,12 +19,14 @@ export function useServerLuck(visitorId: string | null) {
   const [booster, setBooster] = useState<Booster | null>(null);
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [now, setNow] = useState(Date.now());
+  const [coupon, setCoupon] = useState(0);
 
   const fetchStatus = useCallback(async () => {
     if (!visitorId) return;
     const { data } = await supabase.functions.invoke("server-luck", { body: { action: "status", visitorId } });
     if (data?.booster) setBooster(data.booster);
     if (data?.tiers) setTiers(data.tiers);
+    setCoupon(Number(data?.coupon) || 0);
   }, [visitorId]);
 
   useEffect(() => { fetchStatus(); }, [fetchStatus]);
@@ -37,7 +39,7 @@ export function useServerLuck(visitorId: string | null) {
   const activeTier = isActive ? booster!.active_tier : 1;
   const remainingMs = isActive ? new Date(booster!.active_until!).getTime() - now : 0;
 
-  return { booster, tiers, fetchStatus, isActive, activeTier, remainingMs };
+  return { booster, tiers, fetchStatus, isActive, activeTier, remainingMs, coupon };
 }
 
 function formatRemaining(ms: number) {
@@ -73,7 +75,7 @@ function tierBenefits(mult: number) {
 }
 
 export function ServerLuckCard({ visitorId }: { visitorId: string | null }) {
-  const { booster, tiers, fetchStatus, isActive, activeTier, remainingMs } = useServerLuck(visitorId);
+  const { booster, tiers, fetchStatus, isActive, activeTier, remainingMs, coupon } = useServerLuck(visitorId);
   const [open, setOpen] = useState(false);
   const [buying, setBuying] = useState<string | null>(null);
   const { toast } = useToast();
@@ -89,6 +91,19 @@ export function ServerLuckCard({ visitorId }: { visitorId: string | null }) {
       return toast({ title: "Gagal", description: data?.error || "Coba lagi", variant: "destructive" });
     }
     toast({ title: "🍀 Server Luck aktif!", description: `${tiers.find(t => t.tier === tier)?.name} • ${hours} jam` });
+    fetchStatus();
+    setOpen(false);
+  };
+
+  // Kupon Membership+ / ++: gratis 1x Server Luck x8 selama 2 jam per periode; kuota dipotong server.
+  const useCoupon = async () => {
+    setBuying("coupon");
+    const { data, error } = await supabase.functions.invoke("server-luck", { body: { action: "buy", visitorId, tier: 8, hours: 2, useCoupon: true, requestId: crypto.randomUUID() } });
+    let message = data?.error;
+    if (error) { try { message = (await (error as any).context.clone().json()).error; } catch { message = message || "Coba lagi"; } }
+    setBuying(null);
+    if (error || message) return toast({ title: "Kupon belum bisa dipakai", description: message, variant: "destructive" });
+    toast({ title: "🍀 Server Luck x8 aktif!", description: "Kupon Membership dipakai · 2 jam" });
     fetchStatus();
     setOpen(false);
   };
@@ -190,6 +205,11 @@ export function ServerLuckCard({ visitorId }: { visitorId: string | null }) {
                     </div>
                   );
                 })()}
+                {t.tier === 8 && coupon > 0 && (
+                  <Button size="sm" disabled={!!buying} onClick={useCoupon} className="mb-1.5 min-h-10 w-full border-0 bg-white/90 text-[11px] font-black text-purple-900 hover:bg-white">
+                    {buying === "coupon" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : `🎟️ Pakai kupon Membership · gratis 2 jam (sisa ${coupon})`}
+                  </Button>
+                )}
                 <div className="grid grid-cols-3 gap-1.5">
                   {t.durations.map(d => {
                     const k = `${t.tier}-${d.hours}`;

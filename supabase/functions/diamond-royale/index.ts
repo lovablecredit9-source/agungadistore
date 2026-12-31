@@ -24,7 +24,7 @@ async function applyLuckyVoucherDiscount(admin: any, visitorId: string, cost: nu
   q = userBalanceId ? q.or(`visitor_id.eq.${visitorId},user_balance_id.eq.${userBalanceId}`) : q.eq("visitor_id", visitorId);
   const { data: v } = await q.order("active_expires_at", { ascending: false }).limit(1).maybeSingle();
   // Diskon event global (mis. Tahun Baru) tidak ditumpuk dengan voucher: ambil yang terbesar.
-  const pct = Math.max(clampVoucherPct(v?.discount_amount), clampVoucherPct(await getEventDiscountPct(admin)));
+  const pct = Math.max(clampVoucherPct(v?.discount_amount), await getEventDiscountPct(admin));
   const discount = pct > 0 ? Math.floor(cost * pct / 100) : 0;
   return { finalCost: Math.max(1, cost - discount), pct, code: v?.code || null };
 }

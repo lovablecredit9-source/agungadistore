@@ -13,6 +13,11 @@ const LABELS: Record<string, string> = {
  vouchers_enabled: "Voucher tambahan aktif", voucher_count: "Jumlah voucher per bulan", voucher_amount: "Nominal voucher tambahan (Rp)", voucher_min_purchase: "Min. belanja voucher tambahan (Rp)", voucher_valid_days: "Masa aktif voucher tambahan (hari)",
  weekly_enabled: "Bonus mingguan aktif", weekly_credits: "Kredit Game per minggu", monthly_enabled: "Bonus bulanan aktif", monthly_gems: "Gems per bulan", monthly_credits: "Kredit per bulan", monthly_coins: "Koin Streak per bulan",
  giftbox_enabled: "Gift Box aktif", giftbox_credits: "Kredit per Gift Box", giftbox_gems: "Gems per Gift Box", giftbox_coins: "Koin Streak per Gift Box", giftbox_storage_mb: "Storage Gift Box 30 hari (MB)", giftbox_voucher_amount: "Voucher per Gift Box (Rp)", storage_bonus_mb: "Bonus kuota selama tier aktif (MB)",
+ auto_daily_enabled: "Bonus harian otomatis", daily_credits: "Kredit Game per hari", daily_tickets: "Tiket Lucky Draw per hari",
+ auto_monthly_enabled: "Bonus bulanan otomatis", m_gems: "Gems per periode (otomatis)", m_coins: "Koin Streak per periode (otomatis)", m_firepass_tokens: "Token Fire Pass per periode", firepass_access: "Akses Fire Pass penuh",
+ m_anon_days: "Anon Chat Premium (hari per periode)", m_anon_voucher_days: "Voucher Anon Chat (hari; 0 = tidak ada)", m_protectors: "Streak Protector per periode", m_skip_quests: "Skip Quest per periode", m_luck_x8: "Kupon Server Luck x8 per periode",
+ general_discount_pct: "Diskon pembelian fitur (%)", topup_gem_pct: "Diskon top-up Gems (%)", topup_coin_pct: "Diskon top-up Koin Streak (%)",
+ deposit_bonus_enabled: "Bonus deposit Saldo IN aktif", deposit_bonus_pct: "Bonus deposit (%)", deposit_bonus_max_tx: "Maks. bonus per deposit (Rp, 0 = tanpa batas)", deposit_bonus_max_day: "Maks. bonus per hari (Rp)", deposit_bonus_max_month: "Maks. bonus per bulan (Rp)",
  gift_ticket_enabled: "Gift tiket Lucky Draw yang dimiliki", gift_credits_enabled: "Gift Kredit Game", gift_gems_enabled: "Gift Gems", gift_voucher_enabled: "Gift Voucher", gift_storage_enabled: "Gift Storage yang dimiliki",
 };
 export default function AdminMembershipUltimatePanel({ initialTier = "plusplus" }: { initialTier?: StoreTier }) {

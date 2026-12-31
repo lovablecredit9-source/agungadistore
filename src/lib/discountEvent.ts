@@ -8,6 +8,8 @@ export interface DiscountEventRow {
   starts_at: string;
   ends_at: string;
   enabled: boolean;
+  /** Batas potongan per transaksi (Rp); null = tanpa batas. */
+  max_cut?: number | null;
 }
 
 export type EventPhase = "upcoming" | "active" | "ended" | "off";
@@ -30,10 +32,24 @@ export function countdownParts(targetMs: number, nowMs: number): Countdown {
 export const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /** Harga setelah diskon event (dibulatkan ke bawah untuk potongan, sama seperti server). */
-export function eventPrice(price: number, pct: number): number {
+export function eventPrice(price: number, pct: number, maxCut?: number | null): number {
   const base = Math.max(0, Math.round(price));
-  const p = Math.min(90, Math.max(0, Math.round(pct || 0)));
-  return base - Math.floor((base * p) / 100);
+  const p = Math.min(99, Math.max(0, Math.round(pct || 0)));
+  const cut = Math.floor((base * p) / 100);
+  return base - (maxCut && maxCut > 0 ? Math.min(cut, maxCut) : cut);
+}
+
+/**
+ * Event yang ditampilkan dari beberapa jadwal (mis. 3 hari Tahun Baru): yang sedang aktif (persen terbesar),
+ * kalau tidak ada yang berikutnya dimulai, kalau tidak ada yang terakhir selesai.
+ */
+export function pickEvent(rows: DiscountEventRow[], nowMs: number): DiscountEventRow | null {
+  const on = rows.filter((r) => r.enabled);
+  const active = on.filter((r) => eventPhase(r, nowMs) === "active").sort((a, b) => b.percent - a.percent)[0];
+  if (active) return active;
+  const next = on.filter((r) => eventPhase(r, nowMs) === "upcoming").sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
+  if (next) return next;
+  return [...on].sort((a, b) => Date.parse(b.ends_at) - Date.parse(a.ends_at))[0] ?? null;
 }
 
 export const formatWib = (iso: string) =>

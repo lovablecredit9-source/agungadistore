@@ -330,6 +330,13 @@
       "when": 1798678630907,
       "tag": "0046_storage_receipt_matches_transaction",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798697130686,
+      "tag": "0047_membership_v4_benefits_and_new_year_event",
+      "breakpoints": true
     }
   ]
 }
