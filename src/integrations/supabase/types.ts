@@ -8764,6 +8764,7 @@ export type Database = {
           has_warranty: boolean
           id: string
           image_url: string | null
+          plus_discount_eligible: boolean
           price: number
           sold_count: number
           stock: number
@@ -8778,6 +8779,7 @@ export type Database = {
           has_warranty?: boolean
           id?: string
           image_url?: string | null
+          plus_discount_eligible?: boolean
           price?: number
           sold_count?: number
           stock?: number
@@ -8791,6 +8793,7 @@ export type Database = {
           has_warranty?: boolean
           id?: string
           image_url?: string | null
+          plus_discount_eligible?: boolean
           price?: number
           sold_count?: number
           stock?: number
@@ -11707,6 +11710,7 @@ export type Database = {
           name: string
           price: number
           sort_order: number
+          tier: string
           updated_at: string
         }
         ComputedFields: never
@@ -11719,6 +11723,7 @@ export type Database = {
           name: string
           price: number
           sort_order?: number
+          tier?: string
           updated_at?: string
         }
         Update: {
@@ -11730,6 +11735,7 @@ export type Database = {
           name?: string
           price?: number
           sort_order?: number
+          tier?: string
           updated_at?: string
         }
         Relationships: []
@@ -11739,6 +11745,8 @@ export type Database = {
           created_at: string
           duration_days: number
           expires_at: string
+          gifted_by_balance_id: string | null
+          gifted_by_name: string | null
           id: string
           is_active: boolean
           lock_reason: string | null
@@ -11746,7 +11754,9 @@ export type Database = {
           plan_id: string | null
           plan_name: string
           price_paid: number
+          purchase_ref: string | null
           starts_at: string
+          tier: string
           user_balance_id: string | null
           visitor_id: string
         }
@@ -11755,6 +11765,8 @@ export type Database = {
           created_at?: string
           duration_days: number
           expires_at: string
+          gifted_by_balance_id?: string | null
+          gifted_by_name?: string | null
           id?: string
           is_active?: boolean
           lock_reason?: string | null
@@ -11762,7 +11774,9 @@ export type Database = {
           plan_id?: string | null
           plan_name: string
           price_paid: number
+          purchase_ref?: string | null
           starts_at?: string
+          tier?: string
           user_balance_id?: string | null
           visitor_id: string
         }
@@ -11770,6 +11784,8 @@ export type Database = {
           created_at?: string
           duration_days?: number
           expires_at?: string
+          gifted_by_balance_id?: string | null
+          gifted_by_name?: string | null
           id?: string
           is_active?: boolean
           lock_reason?: string | null
@@ -11777,7 +11793,9 @@ export type Database = {
           plan_id?: string | null
           plan_name?: string
           price_paid?: number
+          purchase_ref?: string | null
           starts_at?: string
+          tier?: string
           user_balance_id?: string | null
           visitor_id?: string
         }
@@ -15401,6 +15419,7 @@ export type Database = {
           id: string
           is_premium_member: boolean
           last_message_at: string | null
+          member_tier: string | null
           name: string
           phone: string
           priority: string
@@ -15424,6 +15443,7 @@ export type Database = {
           id?: string
           is_premium_member?: boolean
           last_message_at?: string | null
+          member_tier?: string | null
           name: string
           phone: string
           priority?: string
@@ -15446,6 +15466,7 @@ export type Database = {
           id?: string
           is_premium_member?: boolean
           last_message_at?: string | null
+          member_tier?: string | null
           name?: string
           phone?: string
           priority?: string
@@ -17788,9 +17809,47 @@ export type Database = {
         }
         Returns: Json
       }
+      _admin_log: {
+        Args: {
+          p_action: string
+          p_after: Json
+          p_before: Json
+          p_reason: string
+        }
+        Returns: undefined
+      }
       _music_storage_active_mb: {
         Args: { p_visitor_id: string }
         Returns: number
+      }
+      _store_account_id: { Args: { p_visitor_id: string }; Returns: string }
+      _store_active_subs: {
+        Args: { p_visitor_id: string }
+        Returns: {
+          created_at: string
+          duration_days: number
+          expires_at: string
+          gifted_by_balance_id: string | null
+          gifted_by_name: string | null
+          id: string
+          is_active: boolean
+          lock_reason: string | null
+          locked_until: string | null
+          plan_id: string | null
+          plan_name: string
+          price_paid: number
+          purchase_ref: string | null
+          starts_at: string
+          tier: string
+          user_balance_id: string | null
+          visitor_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "store_premium_subscriptions"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       _streak_active_until: { Args: { p_visitor_id: string }; Returns: string }
       _streak_autoclaim: { Args: { p_visitor_id: string }; Returns: undefined }
@@ -17863,6 +17922,11 @@ export type Database = {
         }
         Returns: Json
       }
+      admin_set_product_plus_eligible: {
+        Args: { p_on: boolean; p_product_id: string }
+        Returns: boolean
+      }
+      admin_set_store_plus_config: { Args: { p_config: Json }; Returns: Json }
       admin_set_store_premium_benefits: {
         Args: { p_config: Json }
         Returns: Json
@@ -18124,6 +18188,10 @@ export type Database = {
         Args: { p_reward_id: string; p_visitor_id: string }
         Returns: Json
       }
+      claim_store_plus_reward: {
+        Args: { p_kind: string; p_visitor_id: string }
+        Returns: Json
+      }
       claim_store_premium_reward: {
         Args: { p_kind: string; p_visitor_id: string }
         Returns: Json
@@ -18376,6 +18444,9 @@ export type Database = {
           visitor_id: string
         }[]
       }
+      get_store_plus_config: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_store_plus_info: { Args: { p_visitor_id: string }; Returns: Json }
+      get_store_plus_state: { Args: { p_visitor_id: string }; Returns: Json }
       get_store_premium_benefits: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -18421,6 +18492,7 @@ export type Database = {
         Args: { p_visitor_id: string }
         Returns: boolean
       }
+      is_store_plus: { Args: { p_visitor_id: string }; Returns: boolean }
       is_store_premium: { Args: { p_visitor_id: string }; Returns: boolean }
       log_song_listen: {
         Args: {
@@ -18754,6 +18826,10 @@ export type Database = {
       }
       spend_account_gems: {
         Args: { p_amount: number; p_visitor_id: string }
+        Returns: number
+      }
+      store_membership_expiry_tick: {
+        Args: Record<PropertyKey, never>
         Returns: number
       }
       streak_freeze_price: { Args: Record<PropertyKey, never>; Returns: number }

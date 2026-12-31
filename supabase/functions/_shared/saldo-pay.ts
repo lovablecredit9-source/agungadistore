@@ -23,18 +23,12 @@ async function findWallet(admin: any, visitorId: string, balanceId?: string | nu
   }
   const { data: own } = await admin.from("user_balances").select(cols).eq("visitor_id", visitorId).maybeSingle();
   if (own) return own;
-  const { data: gp } = await admin.from("game_profiles").select("user_balance_id").eq("visitor_id", visitorId).maybeSingle();
-  let id: string | null = gp?.user_balance_id ?? null;
-  if (!id) {
-    const { data: h } = await admin.from("balance_login_history").select("user_balance_id").eq("visitor_id", visitorId)
-      .order("logged_in_at", { ascending: false }).limit(1).maybeSingle();
-    id = h?.user_balance_id ?? null;
-  }
-  if (!id) return null;
-  const { data } = await admin.from("user_balances").select(cols).eq("id", id).maybeSingle();
+  // Perangkat lain yang login ke akun ini: resolver yang sama dengan pengecekan PIN.
+  const { data: accVid } = await admin.rpc("pin_account_visitor_id", { p_visitor_id: visitorId });
+  if (!accVid || accVid === visitorId) return null;
+  const { data } = await admin.from("user_balances").select(cols).eq("visitor_id", accVid).maybeSingle();
   return data ?? null;
 }
-
 /**
  * Potong Saldo Utama untuk pembelian. PIN diperiksa dulu; saldo tidak berubah bila PIN salah,
  * PIN belum dibuat, akun tidak ditemukan atau saldo kurang.

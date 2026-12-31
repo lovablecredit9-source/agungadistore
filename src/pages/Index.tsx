@@ -27,6 +27,8 @@ import ConfessTab from "@/components/ConfessTab";
 import PremiumBadge from "@/components/PremiumBadge";
 import { useStorePremium, usePremiumBenefits } from "@/hooks/useStorePremium";
 import { flashAccessible, memberPrice } from "@/components/premium/premiumBenefits";
+import { useStorePlus } from "@/hooks/useStorePlus";
+import { flashEarlyMinutes, plusProductCut } from "../../supabase/functions/_shared/store-membership";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CountUp from "@/components/CountUp";
@@ -859,6 +861,7 @@ const Index = () => {
   // Saldo
   const [userBalance, setUserBalance] = useState<UserBalance | null>(null);
   const storePremium = useStorePremium(userBalance?.visitor_id ?? null);
+  const storePlus = useStorePlus(userBalance?.visitor_id ?? null);
   const { cfg: premiumCfg } = usePremiumBenefits();
   const sellerSchedule = useSellerSchedule();
   const [balanceTransactions, setBalanceTransactions] = useState<BalanceTransaction[]>([]);
@@ -892,7 +895,7 @@ const Index = () => {
       const end = new Date(s.ends_at).getTime();
       if (end <= now) return false;
       // Aturan akses sama dengan server: all / premium_only / premium_early.
-      if (!flashAccessible(s.access_mode, s.starts_at, storePremium.isPremium, premiumCfg.flash_early_enabled ? premiumCfg.flash_early_minutes : 0, now)) return false;
+      if (!flashAccessible(s.access_mode, s.starts_at, storePremium.isPremium, premiumCfg.flash_early_enabled ? flashEarlyMinutes(storePlus.isPlus ? "plus" : storePremium.isPremium ? "premium" : "none", premiumCfg.flash_early_minutes, storePlus.config?.flash_early_minutes ?? 0) : 0, now)) return false;
       const remaining = (s.quota || 0) === 0 ? Infinity : Math.max(0, (s.quota || 0) - (s.sold || 0));
       return remaining > 0;
     });
@@ -5922,6 +5925,9 @@ const Index = () => {
                               <span className="text-xs line-through text-muted-foreground font-semibold">{formatPrice(selectedProduct.price)}</span>
                               <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black">MEMBER -{premiumCfg.member_discount_pct}%</span>
                             </div>
+                          )}
+                          {storePlus.isPlus && storePlus.config && plusProductCut(selectedProduct.price, storePlus.config, { isPlus: true, eligible: (selectedProduct as any).plus_discount_eligible === true, isFlash: !!flashEff }) > 0 && (
+                            <p className="mt-1 text-[10px] font-bold text-violet-500">💎 Membership+: potongan {formatPrice(plusProductCut(selectedProduct.price, storePlus.config, { isPlus: true, eligible: true, isFlash: false }))} dihitung otomatis saat bayar</p>
                           )}
                           {flashEff && (
                             <div className="flex items-center gap-2 mt-1">

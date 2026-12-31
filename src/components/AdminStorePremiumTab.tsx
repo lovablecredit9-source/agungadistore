@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import AdminPremiumBenefitsPanel from "@/components/premium/AdminPremiumBenefitsPanel";
+import AdminMembershipPlusPanel from "@/components/membership/AdminMembershipPlusPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { grantWindow, memberState, summarizeHistory, filterHistory, type MemberState } from "@/components/premium/premiumAdminLogic";
 import { Plus, Save, Trash2, Crown, Users, UserPlus, Loader2, Lock, Unlock, Clock, History, RotateCcw, Package, Sparkles, Search, Pencil, Wallet, ExternalLink } from "lucide-react";
@@ -311,6 +312,7 @@ export default function AdminStorePremiumTab() {
   const SECTIONS = [
     { id: "paket", label: "Paket", Icon: Package, count: plans.length },
     { id: "manfaat", label: "Manfaat", Icon: Sparkles },
+    { id: "plus", label: "Membership+", Icon: Crown },
     { id: "manual", label: "Pemberian Manual", Icon: UserPlus },
     { id: "anggota", label: "Anggota Aktif", Icon: Users, count: subs.length },
     { id: "riwayat", label: "Riwayat", Icon: History, count: allHistory.length },
@@ -370,7 +372,7 @@ export default function AdminStorePremiumTab() {
         <TabsContent value="paket" className="mt-3 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] text-muted-foreground">Harga yang dibayar user selalu diambil server dari daftar ini.</p>
-            <Button size="sm" onClick={() => setEditing({ name: "", duration_days: 30, price: 20000, description: "", sort_order: plans.length, is_active: true })}>
+            <Button size="sm" onClick={() => setEditing({ name: "", duration_days: 30, price: 20000, description: "", sort_order: plans.length, is_active: true, tier: "premium" })}>
               <Plus className="mr-1 h-4 w-4" /> Tambah Paket
             </Button>
           </div>
@@ -382,6 +384,15 @@ export default function AdminStorePremiumTab() {
               <div className="grid grid-cols-2 gap-2">
                 <div><Label>Durasi (hari)</Label><Input type="number" value={editing.duration_days} onChange={(e) => setEditing({ ...editing, duration_days: +e.target.value })} /></div>
                 <div><Label>Harga (Rp)</Label><Input type="number" value={editing.price} onChange={(e) => setEditing({ ...editing, price: +e.target.value })} /></div>
+              </div>
+              <div>
+                <Label>Tingkat</Label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  {[["premium", "👑 Premium Toko"], ["plus", "💎 Membership+"]].map(([v, l]) => (
+                    <button key={v} type="button" aria-pressed={(editing.tier || "premium") === v} onClick={() => setEditing({ ...editing, tier: v })}
+                      className={`rounded-lg border-2 px-2 py-2 text-xs font-bold ${(editing.tier || "premium") === v ? "border-primary bg-primary/10" : "border-border"}`}>{l}</button>
+                  ))}
+                </div>
               </div>
               <div><Label>Deskripsi</Label><Textarea value={editing.description ?? ""} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></div>
               <div className="flex items-center gap-2">
@@ -401,7 +412,7 @@ export default function AdminStorePremiumTab() {
               return (
                 <div key={p.id} className={`relative flex min-w-0 flex-col rounded-2xl border p-3 ${p.is_active ? "border-amber-500/40 bg-gradient-to-br from-amber-500/10 to-transparent" : "bg-muted/30 opacity-70"}`}>
                   <div className="flex items-start justify-between gap-2">
-                    <p className="flex min-w-0 items-center gap-1 text-sm font-black"><Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" /><span className="truncate">{p.name}</span></p>
+                    <p className="flex min-w-0 items-center gap-1 text-sm font-black"><span aria-hidden>{p.tier === "plus" ? "💎" : "👑"}</span><span className="truncate">{p.name}</span></p>
                     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-black ${p.is_active ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "border-border bg-muted text-muted-foreground"}`}>{p.is_active ? "AKTIF" : "NONAKTIF"}</span>
                   </div>
                   <p className="mt-2 text-xl font-black">{rp(p.price)}</p>
@@ -424,6 +435,10 @@ export default function AdminStorePremiumTab() {
         </TabsContent>
 
         {/* PEMBERIAN MANUAL */}
+        <TabsContent value="plus" className="mt-3">
+          <AdminMembershipPlusPanel plans={plans} history={allHistory} nameMap={nameMap} />
+        </TabsContent>
+
         <TabsContent value="manual" className="mt-3">
           <div className="grid gap-3 lg:grid-cols-2">
             <Card className="border-amber-500/30">

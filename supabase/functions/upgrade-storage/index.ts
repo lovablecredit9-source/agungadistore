@@ -2,7 +2,7 @@
 // lewat RPC atomik purchase_music_storage (potong saldo + transaksi + storage + voucher dalam 1 transaksi DB).
 // Notifikasi Telegram dikirim SETELAH transaksi sukses via telegram-notify; kegagalannya tidak membatalkan pembelian.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { verifyAccountPin } from "../_shared/pin.ts";
+import { accountPinVisitorId, verifyAccountPin } from "../_shared/pin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -48,7 +48,7 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json().catch(() => ({}));
     const action = body.action === "quote" ? "quote" : "purchase";
-    const visitorId = String(body.visitorId || body.visitor_id || "").trim();
+    const rawVisitorId = String(body.visitorId || body.visitor_id || "").trim();
     const packageId = String(body.packageId || body.package_id || "").trim();
     const voucherCode = String(body.voucherCode || body.voucher_code || "").trim();
     const paymentSource = ["auto", "game", "main"].includes(body.paymentSource) ? body.paymentSource : "auto";
@@ -69,10 +69,22 @@ Deno.serve(async (request) => {
       return reply(data);
     }
 
-    if (!visitorId) return reply({ error: "Visitor ID diperlukan" }, 400);
+    const deviceId = rawVisitorId;
+    const claimedAccount = String(body.accountVisitorId || body.account_visitor_id || "").trim();
+    if (!deviceId && !claimedAccount) return reply({ error: "Visitor ID diperlukan" }, 400);
+    // Pembayar = akun saldo yang sedang login. ID perangkat hanya dipakai untuk mencari akunnya;
+    // PIN, saldo dan storage selalu milik akun, jadi sama di HP mana pun.
+    let visitorId = "";
+    if (claimedAccount) {
+      const { data: w } = await admin.from("user_balances").select("visitor_id").eq("visitor_id", claimedAccount).maybeSingle();
+      if (w) visitorId = w.visitor_id;
+    }
+    if (!visitorId) visitorId = await accountPinVisitorId(admin, deviceId || claimedAccount);
+    const { data: wallet } = await admin.from("user_balances").select("id").eq("visitor_id", visitorId).maybeSingle();
+    if (!wallet) return reply({ error: "Login akun saldo dulu di menu Saldo untuk membeli storage.", needLogin: true }, 403);
     if (!body.pin) return reply({ error: "PIN diperlukan", needPin: true }, 403);
     const pinErr = await verifyAccountPin(admin, visitorId, body.pin);
-    if (pinErr) return reply({ error: pinErr, needPin: true }, 403);
+    if (pinErr) return reply({ error: pinErr, needPin: true, pinMissing: pinErr.startsWith("PIN belum") }, 403);
 
     const before = await admin.rpc("_music_storage_active_mb", { p_visitor_id: visitorId });
     const { data, error } = await admin.rpc("purchase_music_storage", {
@@ -96,7 +108,7 @@ Deno.serve(async (request) => {
     r.game_balance_before = Number(r.game_balance_remaining) + Number(r.paid_from_game || 0);
 
     const telegram = await notifyTelegram(url, key, visitorId, r);
-    return reply({ ...r, telegram });
+    return reply({ ...r, account_visitor_id: visitorId, telegram });
   } catch (error) {
     console.error("upgrade-storage error:", error);
     return reply({ error: error instanceof Error ? error.message : "Terjadi kesalahan" }, 500);

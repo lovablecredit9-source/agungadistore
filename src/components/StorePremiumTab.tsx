@@ -9,6 +9,7 @@ import { useStorePremium, usePremiumBenefits } from "@/hooks/useStorePremium";
 import { useDiscountEvent } from "@/hooks/useDiscountEvent";
 import { eventPrice } from "@/lib/discountEvent";
 import { buildBenefits, premiumPhase, STATUS_LABEL } from "@/components/premium/premiumBenefits";
+import MembershipPlusSection from "@/components/membership/MembershipPlusSection";
 
 interface Plan {
   id: string;
@@ -89,7 +90,7 @@ export default function StorePremiumTab({ visitorId, onLoginRequired }: Props) {
     const ubId = (ubIdRaw as string | null) ?? null;
     let query = supabase
       .from("store_premium_subscriptions")
-      .select("id, plan_name, duration_days, price_paid, starts_at, expires_at, created_at, is_active")
+      .select("id, plan_name, duration_days, price_paid, starts_at, expires_at, created_at, is_active, tier, gifted_by_name")
       .order("created_at", { ascending: false })
       .limit(20);
     query = ubId
@@ -115,7 +116,7 @@ export default function StorePremiumTab({ visitorId, onLoginRequired }: Props) {
   };
 
   const loadPlans = async () => {
-    const { data } = await supabase.from("store_premium_plans").select("*").eq("is_active", true).order("sort_order");
+    const { data } = await supabase.from("store_premium_plans").select("*").eq("is_active", true).eq("tier", "premium").order("sort_order");
     setPlans((data as Plan[]) ?? []);
   };
 
@@ -214,6 +215,8 @@ export default function StorePremiumTab({ visitorId, onLoginRequired }: Props) {
 
   return (
     <div className="space-y-3">
+      <MembershipPlusSection visitorId={visitorId} premiumActive={premium.isPremium} onLoginRequired={onLoginRequired} />
+      <p className="px-1 pt-1 text-[11px] font-black uppercase tracking-wide text-muted-foreground">👑 Premium Toko</p>
       {/* Header status — selalu tampil */}
       <div className={`relative rounded-2xl overflow-hidden p-[2px] shadow-lg ${premium.isPremium ? "bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 shadow-amber-500/30" : "bg-gradient-to-r from-slate-300 to-slate-400 dark:from-slate-700 dark:to-slate-600"}`}>
         <div className={`absolute right-2 top-2 z-10 rounded-full px-2 py-0.5 text-[9px] font-black text-white shadow-md ${premium.isPremium ? "bg-green-500" : "bg-slate-500"}`}>
@@ -416,7 +419,7 @@ export default function StorePremiumTab({ visitorId, onLoginRequired }: Props) {
                   </span>
                 </div>
                 <div className="mt-1 grid grid-cols-1 gap-0.5 text-[9px] text-muted-foreground">
-                  <span>{i === history.length - 1 ? "🛒 Beli" : "🔁 Perpanjang"} · {h.duration_days} hari · {h.price_paid > 0 ? formatPrice(h.price_paid) : "Gratis/Admin"}</span>
+                  <span>{h.gifted_by_name ? `🎁 Hadiah dari @${h.gifted_by_name}` : i === history.length - 1 ? "🛒 Beli" : "🔁 Perpanjang"} · {h.duration_days} hari · {h.price_paid > 0 ? formatPrice(h.price_paid) : "Gratis/Admin"}</span>
                   <span>📅 Beli: {fmtDateTime(h.created_at)}</span>
                   <span>⏳ Berlaku: {fmtDateTime(h.starts_at)} → {fmtDateTime(h.expires_at)}</span>
                 </div>

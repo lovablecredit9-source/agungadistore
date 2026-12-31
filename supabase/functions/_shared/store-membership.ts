@@ -1,0 +1,42 @@
+// Aturan murni membership toko (dipakai edge function dan diuji Vitest): masa aktif, penerima hadiah,
+// dan diskon produk Membership+.
+export type Tier = "premium" | "plus";
+
+export const tierLabel = (t: Tier) => (t === "plus" ? "Membership+" : "Premium Toko");
+
+/** Perpanjangan dimulai dari masa aktif terjauh pada tingkat yang sama; kalau sudah habis, dari sekarang. */
+export function extendWindow(latestExpiresAt: string | null, durationDays: number, now = Date.now()): { startsAt: string; expiresAt: string; renewal: boolean } {
+  const latest = latestExpiresAt ? new Date(latestExpiresAt).getTime() : 0;
+  const renewal = latest > now;
+  const start = renewal ? latest : now;
+  return { startsAt: new Date(start).toISOString(), expiresAt: new Date(start + Math.max(1, Math.floor(durationDays)) * 86400000).toISOString(), renewal };
+}
+
+/** Penerima hadiah dicari lewat username atau ID akun. */
+export function giftTargetQuery(raw: unknown): { kind: "id" | "username"; value: string } | null {
+  const v = String(raw ?? "").trim().replace(/^@/, "");
+  if (v.length < 3 || v.length > 64) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) return { kind: "id", value: v.toLowerCase() };
+  return { kind: "username", value: v };
+}
+
+export type PlusDiscountConfig = { discount_enabled?: boolean; discount_pct?: number; discount_max?: number; discount_min_purchase?: number };
+
+/**
+ * Potongan Membership+ untuk satu transaksi produk toko: persen dari subtotal, dibatasi potongan maksimal,
+ * hanya bila produk diikutkan admin, belanja mencapai minimum, dan bukan harga Flash Sale.
+ */
+export function plusProductCut(subtotal: number, cfg: PlusDiscountConfig, o: { isPlus: boolean; eligible: boolean; isFlash: boolean }): number {
+  if (!o.isPlus || !o.eligible || o.isFlash || cfg.discount_enabled === false) return 0;
+  const pct = Math.max(0, Math.min(50, Number(cfg.discount_pct) || 0));
+  if (pct <= 0 || subtotal <= 0 || subtotal < (Number(cfg.discount_min_purchase) || 0)) return 0;
+  const cut = Math.floor((subtotal * pct) / 100);
+  const max = Number(cfg.discount_max) || 0;
+  return Math.min(subtotal, max > 0 ? Math.min(cut, max) : cut);
+}
+
+/** Menit akses awal Flash Sale: Membership+ memakai yang terbesar dari dua tingkat. */
+export function flashEarlyMinutes(tier: "none" | Tier, premiumMinutes: number, plusMinutes: number): number {
+  if (tier === "plus") return Math.max(premiumMinutes || 0, plusMinutes || 0);
+  return tier === "premium" ? Math.max(0, premiumMinutes || 0) : 0;
+}

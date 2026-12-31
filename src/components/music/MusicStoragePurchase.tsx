@@ -95,14 +95,16 @@ export default function MusicStoragePurchase({ open, onOpenChange, packages, cur
     inFlight.current = true; setBusy(true);
     try {
       const visitorId = await getVisitorId();
+      // PIN, saldo dan storage milik akun saldo yang sedang login, bukan milik HP ini.
+      const accountVisitorId = localStorage.getItem("balance_logged_in") ? localStorage.getItem("balance_visitor_id") || undefined : undefined;
       const { data, error } = await supabase.functions.invoke("upgrade-storage", {
-        body: { visitorId, packageId: pkg.id, voucherCode: discount > 0 ? voucher.trim() : undefined, paymentSource: source, pin, requestId: requestIdRef.current },
+        body: { visitorId, accountVisitorId, packageId: pkg.id, voucherCode: discount > 0 ? voucher.trim() : undefined, paymentSource: source, pin, requestId: requestIdRef.current },
       });
       let body = data;
       if (error) body = error instanceof FunctionsHttpError ? await error.context.json().catch(() => ({ error: "Terjadi kesalahan" })) : { error: "Koneksi bermasalah. Cek riwayat sebelum mencoba lagi." };
       if (body?.error) {
         if (body.needPin) setPin("");
-        toast({ title: "Pembelian gagal", description: body.error, variant: "destructive" });
+        toast({ title: "Pembelian gagal", description: body.pinMissing ? "PIN transaksi belum dibuat untuk akun ini. Buat PIN di menu Saldo, lalu ulangi pembelian." : body.error, variant: "destructive" });
         return;
       }
       setResult(body); setStep("success"); setVoucher(""); setQuote(null);

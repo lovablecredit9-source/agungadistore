@@ -8,6 +8,7 @@ export type TxEvent =
   | "purchase" | "balance_added" | "refund"
   | "order_created" | "order_processing" | "order_shipped" | "order_completed" | "order_cancelled" | "order_refunded"
   | "account_status"
+  | "membership_gift_received" | "membership_benefit" | "membership_expiring" | "membership_expired"
   | "seller_order_new" | "seller_order_completed" | "seller_order_cancelled"
   | "admin_deposit_new" | "admin_deposit_proof" | "admin_deposit_closed" | "admin_purchase" | "admin_refund" | "admin_order_new" | "admin_order_issue";
 
@@ -40,6 +41,8 @@ export const ACCOUNT_STATUS_SUBJECT = "⚠️ Pemberitahuan Status Akun – AGUN
 
 /** Judul email pembelian mengikuti jenis produknya (dari jenis + keterangan transaksi). Urutan = prioritas. */
 const PURCHASE_CATEGORIES: Array<[RegExp, string, string, string]> = [
+  [/gift membership\+/i, "🎁 Gift Membership+ Berhasil Dikirim", "Gift Membership+ terkirim", "Gift Membership+"],
+  [/membership\+/i, "💎 Membership+ Berhasil Diaktifkan", "Membership+ aktif", "Membership+"],
   [/fire.?pass/i, "🔥 Fire Pass Berhasil Diaktifkan", "Fire Pass aktif", "Fire Pass"],
   [/server.?luck/i, "🍀 Server Luck Berhasil Diaktifkan", "Server Luck aktif", "Server Luck"],
   [/lucky.?draw/i, "🎟️ Lucky Draw – Pembelian Berhasil", "Pembelian Lucky Draw berhasil", "Lucky Draw"],
@@ -79,6 +82,10 @@ export function txSpec(event: TxEvent, p: TxPayload): Spec | null {
       return S(c.subject, c.heading, "Pembayaran dengan saldo berhasil dan sudah tercatat di akun kamu.", "Berhasil", c.kind, "ok");
     }
     case "account_status": return { subject: ACCOUNT_STATUS_SUBJECT, heading: "Perubahan status akun", intro: "Kami ingin memberitahukan bahwa terdapat perubahan status pada akun kamu.", status: clean(p.status) || "Status akun berubah", kind: "Status akun", tone: /dibuka kembali|diaktifkan kembali/i.test(String(p.status)) ? "ok" : "bad" };
+    case "membership_gift_received": return S("🎁 Kamu Menerima Membership+", "Kamu menerima Membership+", "Seseorang menghadiahkan Membership+ untuk akun kamu. Membership sudah aktif dan manfaatnya bisa langsung dipakai.", "Aktif", "Gift Membership+", "ok");
+    case "membership_benefit": return S("🎁 Manfaat Membership+ Berhasil Diklaim", "Manfaat Membership+ diklaim", "Manfaat berikut sudah masuk ke akun kamu.", "Berhasil diklaim", "Manfaat Membership+", "ok");
+    case "membership_expiring": return S("⏳ Membership Kamu Segera Berakhir", "Membership segera berakhir", "Masa aktif membership kamu hampir habis. Perpanjang supaya manfaatnya tidak terputus.", "Segera berakhir", "Membership toko", "wait");
+    case "membership_expired": return S("⌛ Membership Kamu Sudah Berakhir", "Membership sudah berakhir", "Masa aktif membership kamu sudah habis. Saldo dan hadiah yang sudah kamu terima tetap aman.", "Berakhir", "Membership toko", "bad");
     case "balance_added": return S("💰 Saldo Berhasil Ditambahkan", "Saldo ditambahkan", "Saldo akun kamu ditambahkan oleh admin.", "Berhasil", "Penambahan saldo", "ok");
     case "refund": return S("↩️ Refund Berhasil", "Refund masuk ke saldo", "Dana dikembalikan ke saldo akun kamu.", "Dana dikembalikan", "Refund", "ok");
     case "order_created": return S("🛒 Pesanan Dibuat", "Pesanan dibuat", "Pembayaran berhasil dan pesanan kamu sudah diteruskan ke penjual.", "Dibayar", "Pesanan produk", "ok");
@@ -159,6 +166,15 @@ export function buildTransactionEmail(event: TxEvent, p: TxPayload, opts: { name
       subject: spec.subject, name, heading: spec.heading, intro: spec.intro, status: spec.status, tone: spec.tone, rows, detailUrl: opts.detailUrl,
       extraText: [appeal], extraHtml: `<p style="margin:0 0 16px;font-size:13px;line-height:1.6;color:#4a4560">${esc(appeal)}</p>`,
     });
+  }
+  if (event.startsWith("membership_")) {
+    const rows: [string, string][] = [["Jenis", spec.kind], ["Paket / manfaat", clean(p.product) || "-"]];
+    if (p.description) rows.push([event === "membership_benefit" ? "Isi" : "Keterangan", clean(p.description, 200)]);
+    if (p.username && event === "membership_gift_received") rows.push(["Dari", "@" + clean(p.username, 40)]);
+    if (p.duration) rows.push([event === "membership_expired" ? "Berakhir" : "Aktif sampai", clean(p.duration, 60)]);
+    if (p.ref) rows.push(["Nomor referensi", clean(p.ref, 60)]);
+    rows.push(["Status", spec.status], ["Tanggal", when]);
+    return render({ subject: spec.subject, name, heading: spec.heading, intro: spec.intro, status: spec.status, tone: spec.tone, rows, detailUrl: opts.detailUrl });
   }
   const product = clean(p.product || p.description) || "-";
   const rows: [string, string][] = [

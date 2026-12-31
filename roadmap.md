@@ -173,3 +173,13 @@
 - [ ] Menunggu pemilik: Publish (dialog PIN belum ada di situs tayang), hostname pratinjau di Cloudflare Turnstile, konfirmasi logo
 - [ ] Belum diuji: login Google sampai selesai, checkout seller, Sewa Bot, APK Premium, slot WA, kirim Confess berbayar, pembelian lewat bot WA/Telegram, semua tombol admin lain
 - [ ] Belum dikerjakan: batas percobaan PIN di jalur pembelian, pemeriksaan pemilik pada `manage-pin` create, login GitHub (tidak tersedia)
+
+## Membership+ & perbaikan PIN Storage (31 Des 2026)
+- [x] PIN "belum dibuat" di HP kedua: ID perangkat kini diterjemahkan ke akun (PIN, Storage, Bot WA, pembayaran Saldo bersama, status membership); diuji server + layar
+- [x] Storage: Saldo Utama, Saldo IN, gabungan, PIN salah, saldo kurang, permintaan ganda, terlihat di HP lain (diuji akun uji)
+- [x] Membership+ 30/90/180 hari, perpanjangan, Gift Membership, diskon produk, voucher eksklusif, Gift Box, bonus mingguan/bulanan, tiket prioritas, pengingat masa aktif, email (diuji akun uji)
+- [x] Panel admin Membership+: pengaturan, produk yang ikut diskon, pendapatan, hadiah, riwayat klaim, log tindakan (RPC diuji sebagai admin; tampilan panel belum dibuka di browser)
+- [ ] Menunggu pemilik: pilih produk yang ikut diskon Membership+ (saat ini 0 produk), Publish
+- [ ] Belum diuji langsung: Flash Sale lebih awal 60 menit di server (membuat Flash Sale uji akan mengirim notifikasi ke member asli), voucher storage, pembelian dengan event diskon aktif
+- [ ] Belum dibuat: Koin Streak dan item kosmetik sebagai isi Gift Box, promo Flash Sale khusus Membership+ (mode terpisah), tampilan profil khusus selain badge
+- [ ] Manfaat Premium Toko yang masih OFF (harga member, diskon Kredit Game, bonus mingguan, hadiah bulanan) sudah ada di server; tinggal dinyalakan admin

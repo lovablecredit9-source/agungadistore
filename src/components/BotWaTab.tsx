@@ -67,7 +67,8 @@ const BotWaTab = () => {
   const [showPurchase, setShowPurchase] = useState(false);
   const [userBalance, setUserBalance] = useState<number | null>(null);
 
-  const visitorId = getVisitorId();
+  // Bot dan pembayarannya milik akun saldo yang sedang login (sama di semua HP); tanpa login memakai ID perangkat.
+  const visitorId = (localStorage.getItem("balance_logged_in") && localStorage.getItem("balance_visitor_id")) || getVisitorId();
 
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);

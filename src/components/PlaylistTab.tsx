@@ -592,8 +592,10 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
   // Refresh storage saat ditebus dari Streak Shop / tempat lain
   useEffect(() => {
     const onStorageUpdated = () => fetchRedeemedStorages();
+    const onAccount = () => { fetchRedeemedStorages(); checkPinExists(); };
     window.addEventListener("music-storage-updated", onStorageUpdated);
-    return () => window.removeEventListener("music-storage-updated", onStorageUpdated);
+    window.addEventListener("balance-auth-changed", onAccount);
+    return () => { window.removeEventListener("music-storage-updated", onStorageUpdated); window.removeEventListener("balance-auth-changed", onAccount); };
   }, []);
 
   async function fetchStoragePlans() {
@@ -625,15 +627,22 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
     return () => { supabase.removeChannel(ch); };
   }, []);
 
+  /** ID akun saldo yang sedang login (PIN & storage milik akun, sama di semua HP). */
+  function accountVisitorId(): string | null {
+    return localStorage.getItem("balance_logged_in") ? localStorage.getItem("balance_visitor_id") : null;
+  }
+
   async function checkPinExists() {
-    const visitorId = await getVisitorIdSafe();
+    const visitorId = accountVisitorId() || (await getVisitorIdSafe());
     const { data } = await supabase.functions.invoke("manage-pin", { body: { action: "check", visitorId } });
     if (data) setHasPin(data.hasPin);
   }
 
   async function fetchRedeemedStorages() {
     const visitorId = await getVisitorIdSafe();
-    const { data } = await supabase.from("user_music_storage").select("*").eq("visitor_id", visitorId).order("redeemed_at", { ascending: false });
+    // Storage yang dibeli akun terlihat di HP mana pun; storage lama milik HP ini tetap ikut dihitung.
+    const ids = [...new Set([visitorId, accountVisitorId()].filter(Boolean) as string[])];
+    const { data } = await supabase.from("user_music_storage").select("*").in("visitor_id", ids).order("redeemed_at", { ascending: false });
     if (data) setRedeemedStorages(data as any[]);
   }
 

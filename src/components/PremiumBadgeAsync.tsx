@@ -1,23 +1,23 @@
 import { useEffect, useState } from "react";
-import { checkVisitorPremium } from "@/hooks/useStorePremium";
+import { fetchVisitorTier, type MemberTier } from "@/hooks/useStorePlus";
 import PremiumBadge from "./PremiumBadge";
 
-const cache = new Map<string, boolean>();
+const cache = new Map<string, MemberTier>();
 
 export default function PremiumBadgeAsync({ visitorId, size = "xs" }: { visitorId: string; size?: "xs" | "sm" | "md" }) {
-  const [isPremium, setIsPremium] = useState<boolean>(cache.get(visitorId) ?? false);
+  const [tier, setTier] = useState<MemberTier>(cache.get(visitorId) ?? "none");
 
   useEffect(() => {
     let cancelled = false;
     const load = (force = false) => {
       if (!force && cache.has(visitorId)) {
-        setIsPremium(cache.get(visitorId)!);
+        setTier(cache.get(visitorId)!);
         return;
       }
-      checkVisitorPremium(visitorId).then((r) => {
+      fetchVisitorTier(visitorId).then((r) => {
         if (cancelled) return;
         cache.set(visitorId, r);
-        setIsPremium(r);
+        setTier(r);
       });
     };
     load();
@@ -40,6 +40,6 @@ export default function PremiumBadgeAsync({ visitorId, size = "xs" }: { visitorI
     };
   }, [visitorId]);
 
-  if (!isPremium) return null;
-  return <PremiumBadge size={size} />;
+  if (tier === "none") return null;
+  return <PremiumBadge size={size} tier={tier} />;
 }

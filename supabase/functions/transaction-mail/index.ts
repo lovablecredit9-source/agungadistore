@@ -139,6 +139,9 @@ Deno.serve(async (req) => {
     let body: { wait?: boolean; activityAge?: number } = {};
     try { body = await req.json(); } catch { /* tanpa body */ }
     const work = (async () => {
+      // Pengingat masa aktif membership (hampir habis / sudah habis) ikut diantrekan di sini, sekali per langganan.
+      const { error: tickErr } = await admin.rpc("store_membership_expiry_tick");
+      if (tickErr) console.error("[txmail] membership tick:", tickErr.message);
       await processDirect();
       if (body.wait) { await processActivity(Math.max(0, Number(body.activityAge ?? 0))); return; }
       // Tunggu sebentar supaya rentetan transaksi (mis. beberapa spin) masuk ke satu email.

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { verifyAccountPin } from "../_shared/pin.ts";
+import { accountPinVisitorId, verifyAccountPin } from "../_shared/pin.ts";
 import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 
 const corsHeaders = {
@@ -21,7 +21,7 @@ Deno.serve(async (request) => {
 
   try {
     const body = await request.json();
-    const visitorId = body.visitorId;
+    let visitorId = body.visitorId;
     const packageId = body.packageId;
     const botName = (body.botName || "My Bot").trim().slice(0, 50);
     const pin = body.pin;
@@ -44,6 +44,9 @@ Deno.serve(async (request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+
+    // Pembayar = akun saldo; ID perangkat yang login ke akun diterjemahkan ke akunnya.
+    visitorId = await accountPinVisitorId(admin, String(visitorId));
 
     // Verify PIN
     const pinCheck = await verifyPin(admin, visitorId, pin);

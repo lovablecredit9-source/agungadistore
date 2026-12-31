@@ -43,7 +43,7 @@ export default function DualMembershipCards({ visitorId, onOpenGem }: Props) {
   useEffect(() => {
     supabase.from("streak_membership_plans").select("*").eq("category", "gem").eq("is_active", true).order("sort_order")
       .then(({ data }) => setGemPlans((data as unknown as GemPlan[]) || []));
-    supabase.from("store_premium_plans").select("id,name,duration_days,price,description").eq("is_active", true).order("sort_order")
+    supabase.from("store_premium_plans").select("id,name,duration_days,price,description").eq("is_active", true).eq("tier", "premium").order("sort_order")
       .then(({ data }) => setStorePlans((data as StorePlan[]) || []));
   }, []);
 

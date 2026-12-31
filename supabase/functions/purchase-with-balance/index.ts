@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { flashEarlyMinutes, plusProductCut } from "../_shared/store-membership.ts";
 import { verifyAccountPin } from "../_shared/pin.ts";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 
@@ -71,7 +72,7 @@ Deno.serve(async (request) => {
 
     const { data: product, error: productError } = await admin
       .from("products")
-      .select("id, title, description, price, stock, image_url, category, has_warranty")
+      .select("id, title, description, price, stock, image_url, category, has_warranty, plus_discount_eligible")
       .eq("id", productId)
       .single();
 
@@ -103,7 +104,13 @@ Deno.serve(async (request) => {
     const isPremium = isPremiumRaw === true;
     const { data: premiumCfgRaw } = await admin.rpc("get_store_premium_benefits");
     const premiumCfg: any = premiumCfgRaw || {};
-    const earlyMs = premiumCfg.flash_early_enabled ? Math.max(0, Number(premiumCfg.flash_early_minutes) || 0) * 60_000 : 0;
+    // Membership+ (tingkat di atas Premium): status & pengaturannya juga dibaca di server.
+    const { data: plusInfoRaw } = await admin.rpc("get_store_plus_info", { p_visitor_id: visitorId });
+    const isPlus = (plusInfoRaw as any)?.tier === "plus";
+    const { data: plusCfgRaw } = await admin.rpc("get_store_plus_config");
+    const plusCfg: any = plusCfgRaw || {};
+    const earlyMs = premiumCfg.flash_early_enabled
+      ? flashEarlyMinutes(isPlus ? "plus" : isPremium ? "premium" : "none", Number(premiumCfg.flash_early_minutes) || 0, Number(plusCfg.flash_early_minutes) || 0) * 60_000 : 0;
 
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
@@ -156,6 +163,14 @@ Deno.serve(async (request) => {
     }
 
     let totalPrice = unitPrice * quantity;
+    // Diskon Membership+ per transaksi (persen, ada batas potongan & minimum belanja, hanya produk yang diikutkan admin).
+    // Tidak digabung dengan harga member Premium: yang lebih besar yang dipakai.
+    let plusCut = plusProductCut((unitPrice + memberDiscountPerItem) * quantity, plusCfg, { isPlus, eligible: (product as any).plus_discount_eligible === true, isFlash: !!activeFlashRow });
+    if (plusCut > memberDiscountPerItem * quantity) {
+      unitPrice += memberDiscountPerItem; memberDiscountPerItem = 0;
+      totalPrice = unitPrice * quantity - plusCut;
+    } else plusCut = 0;
+    let voucherIgnored = false;
     let discountAmount = 0;
     let discountVoucherId: string | null = null;
 
@@ -207,9 +222,23 @@ Deno.serve(async (request) => {
         if (!owns) return Response.json({ error: "Voucher ini bukan milik akun kamu" }, { status: 400, headers: corsHeaders });
       }
 
-      discountAmount = Math.min(voucher.discount_amount, totalPrice);
-      totalPrice -= discountAmount;
-      discountVoucherId = voucher.id;
+      const minPurchase = Number(voucher.min_purchase || 0);
+      if (minPurchase > 0 && unitPrice * quantity < minPurchase) {
+        return Response.json({ error: `Voucher ini berlaku untuk belanja minimal Rp ${minPurchase.toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
+      }
+      if (String(voucher.source || "").startsWith("plus_") && !isPlus) {
+        return Response.json({ error: "Voucher ini hanya bisa dipakai selama Membership+ kamu aktif" }, { status: 400, headers: corsHeaders });
+      }
+      // Voucher dan diskon Membership+ tidak digabung (kecuali diizinkan admin): yang terbesar dipakai, voucher yang kalah tidak hangus.
+      if (plusCut > 0 && plusCfg.discount_stack_voucher !== true) {
+        if (Number(voucher.discount_amount) > plusCut) { totalPrice += plusCut; plusCut = 0; }
+        else voucherIgnored = true;
+      }
+      if (!voucherIgnored) {
+        discountAmount = Math.min(voucher.discount_amount, totalPrice);
+        totalPrice -= discountAmount;
+        discountVoucherId = voucher.id;
+      } else voucherSource = null;
     }
 
     // Quote-only: hitung harga + validasi voucher di server tanpa PIN/potong saldo.
@@ -222,6 +251,8 @@ Deno.serve(async (request) => {
         discount_amount: discountAmount,
         voucher_code: discountVoucherId ? String(discountCode).toUpperCase() : null,
         total_price: totalPrice,
+        plus_discount: plusCut,
+        voucher_ignored: voucherIgnored,
         is_flash: !!activeFlashRow,
       }, { headers: corsHeaders });
     }
@@ -322,7 +353,7 @@ Deno.serve(async (request) => {
       visitor_id: visitorId,
       type: "purchase",
       amount: idx === 0 ? totalPrice - pricePerItem * (quantity - 1) : pricePerItem,
-      description: `Beli ${product.title}${memberDiscountPerItem > 0 ? ` (👑 harga Premium Rp${unitPrice.toLocaleString()}/pcs)` : unitPrice < product.price ? ` (grosir Rp${unitPrice.toLocaleString()}/pcs)` : ""}${discountAmount > 0 ? ` (diskon Rp${discountAmount.toLocaleString()})` : ""}`,
+      description: `Beli ${product.title}${memberDiscountPerItem > 0 ? ` (👑 harga Premium Rp${unitPrice.toLocaleString()}/pcs)` : unitPrice < product.price ? ` (grosir Rp${unitPrice.toLocaleString()}/pcs)` : ""}${plusCut > 0 ? ` (💎 diskon Membership+ Rp${plusCut.toLocaleString("id-ID")})` : ""}${discountAmount > 0 ? ` (diskon Rp${discountAmount.toLocaleString()})` : ""}`,
       product_id: product.id,
       token_id: token.id,
     }));
@@ -428,6 +459,8 @@ Deno.serve(async (request) => {
         total_price: totalPrice,
         discount_amount: discountAmount,
         member_discount_per_item: memberDiscountPerItem,
+        plus_discount: plusCut,
+        voucher_ignored: voucherIgnored,
         is_premium_price: memberDiscountPerItem > 0,
         balance_remaining: nextBalance,
         saldo_in_remaining: nextGameBalance,
