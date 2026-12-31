@@ -24,7 +24,7 @@ describe("diskon event global: cakupan jalur bayar", () => {
   it.each(MUST_USE_EVENT)("%s memakai persen event dari server", (fn) => {
     const src = read(fn);
     expect(src).toMatch(/event-discount\.ts/);
-    expect(src).toMatch(/getEventDiscountPct|getActiveEvent/);
+    expect(src).toMatch(/getEventDiscountPct|getDiscountInfo|getActiveEvent/);
   });
 
   it("purchase-store-premium memakai satu aturan harga database untuk periksa harga dan bayar", () => {

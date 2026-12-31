@@ -36,6 +36,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import CountUp from "@/components/CountUp";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import MemberPriorityBadge from "@/components/membership/MemberPriorityBadge";
+import { chatLocalIds, ticketsForAccount } from "@/lib/chatOwner";
 import jsPDF from "jspdf";
 import storeQris from "@/assets/store-qris.jpg";
 import sellerIcon from "@/assets/seller-icon.png";
@@ -677,7 +680,7 @@ const Index = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { banned } = useAccountBan();
-  const { theme, setTheme, resolvedTheme, customBgUrl, setCustomBgUrl } = useTheme();
+  const { theme, setTheme, lockedFor, setAccount: setThemeAccount, applyAccountTheme, resolvedTheme, customBgUrl, setCustomBgUrl } = useTheme();
   const customBgInputRef = useRef<HTMLInputElement>(null);
   const [lang, setLang] = useLang();
   const tab: Tab = TAB_PATHS[location.pathname] || "beranda";
@@ -771,6 +774,19 @@ const Index = () => {
   }, [smartSaldo]);
   useEffect(() => { localStorage.setItem("smart_tickets_v1", smartTickets ? "1" : "0"); }, [smartTickets]);
   const { toast } = useToast();
+  useEffect(() => {
+    const names: Record<string, string> = { premium: "Membership", plus: "Membership+", plusplus: "Membership++" };
+    const onLocked = (e: Event) => {
+      const need = (e as CustomEvent<{ required: string }>).detail?.required;
+      toast({
+        title: "🔒 Tema khusus Membership",
+        description: `Warna ini terbuka untuk ${names[need] || "Membership"} ke atas. Tema Terang, Gelap, dan Perangkat tetap gratis.`,
+        action: <ToastAction altText="Lihat Membership" onClick={() => window.dispatchEvent(new CustomEvent("open-store-profile", { detail: { tab: "premium" } }))}>Lihat Membership</ToastAction>,
+      });
+    };
+    window.addEventListener("theme-locked", onLocked);
+    return () => window.removeEventListener("theme-locked", onLocked);
+  }, [toast]);
 
   // Music playback persistence
   const [playbackState, setPlaybackState] = useState<PlaybackState>({ song: null, isPlaying: false, currentTime: 0, duration: 0 });
@@ -864,6 +880,21 @@ const Index = () => {
   const [userBalance, setUserBalance] = useState<UserBalance | null>(null);
   const storePremium = useStorePremium(userBalance?.visitor_id ?? null);
   const storePlus = useStorePlus(userBalance?.visitor_id ?? null);
+  // Tema khusus member: tier dari server menentukan warna yang terbuka; pilihan tema disimpan di akun dan ikut ke perangkat lain.
+  const themeAccountId = userBalance?.visitor_id ?? null;
+  const themeLoginPending = !userBalance && localStorage.getItem("balance_logged_in") === "true";
+  useEffect(() => {
+    setThemeAccount({
+      tier: storePlus.tier, known: storePlus.known && !themeLoginPending,
+      save: themeAccountId ? (t) => { void supabase.functions.invoke("purchase-store-premium", { body: { action: "set_theme", visitorId: themeAccountId, theme: t } }).then(({ error }) => { if (error) console.warn("[tema] belum tersimpan di akun"); }); } : undefined,
+    });
+  }, [storePlus.tier, storePlus.known, themeLoginPending, themeAccountId, setThemeAccount]);
+  const themeAppliedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!themeAccountId || !storePlus.known || themeAppliedFor.current === themeAccountId) return;
+    themeAppliedFor.current = themeAccountId; // sekali per akun yang login, supaya pilihan baru di perangkat ini tidak ditimpa
+    applyAccountTheme(storePlus.accountTheme);
+  }, [themeAccountId, storePlus.known, storePlus.accountTheme, applyAccountTheme]);
   const { cfg: premiumCfg } = usePremiumBenefits();
   const sellerSchedule = useSellerSchedule();
   const [balanceTransactions, setBalanceTransactions] = useState<BalanceTransaction[]>([]);
@@ -1844,19 +1875,29 @@ const Index = () => {
     }
   }
 
+  // Tiket dan chat admin mengikuti akun saldo yang sedang login (ID akun dari server), bukan satu daftar per perangkat.
+  // Tanpa login, yang tampil hanya percakapan milik perangkat ini.
+  const chatOwnerId = isBalanceLoggedIn && userBalance?.visitor_id ? userBalance.visitor_id : visitorId;
   async function fetchTickets() {
-    const stored = localStorage.getItem("my_ticket_ids");
-    if (!stored) return;
-    const ids = JSON.parse(stored) as string[];
-    if (ids.length === 0) return;
-    const { data } = await supabase.from("support_tickets").select("*").in("id", ids).order("created_at", { ascending: false });
-    if (data) setTickets(data as unknown as SupportTicket[]);
+    const owner = chatOwnerId;
+    const ids = chatLocalIds(localStorage.getItem("my_ticket_ids"));
+    const [mine, legacy] = await Promise.all([
+      supabase.from("support_tickets").select("*").eq("visitor_id", owner).order("created_at", { ascending: false }).limit(200),
+      ids.length ? supabase.from("support_tickets").select("*").in("id", ids).limit(200) : Promise.resolve({ data: [] as unknown[] }),
+    ]);
+    setTickets(ticketsForAccount([...(mine.data || []), ...(legacy.data || [])] as unknown as SupportTicket[], owner, userBalance && isBalanceLoggedIn ? { username: userBalance.username, phone: userBalance.phone } : null));
   }
 
   async function fetchProductChatHistory() {
-    const { data } = await supabase.from("product_chats").select("*").eq("visitor_id", visitorId).order("created_at", { ascending: false });
-    if (data) setProductChatHistory(data as unknown as ProductChat[]);
+    const { data } = await supabase.from("product_chats").select("*").eq("visitor_id", chatOwnerId).order("created_at", { ascending: false });
+    setProductChatHistory((data || []) as unknown as ProductChat[]);
   }
+  // Ganti akun / logout: percakapan yang sedang terbuka ditutup dan daftar dimuat ulang untuk akun yang baru.
+  useEffect(() => {
+    setTickets([]); setProductChatHistory([]); setActiveTicket(null); setProductChat(null); setProductChatMessages([]); setShowProductChat(false);
+    void fetchTickets(); void fetchProductChatHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatOwnerId]);
 
   function getProductImages(productId: string): string[] {
     const imgs = productImages.filter(i => i.product_id === productId).map(i => i.image_url);
@@ -2149,14 +2190,14 @@ const Index = () => {
 
     // Check if existing chat for this product
     const { data: existing } = await supabase.from("product_chats")
-      .select("*").eq("product_id", product.id).eq("visitor_id", visitorId).eq("status", "open").maybeSingle();
+      .select("*").eq("product_id", product.id).eq("visitor_id", chatOwnerId).eq("status", "open").order("created_at", { ascending: false }).limit(1).maybeSingle();
 
     if (existing) {
       setProductChat(existing as unknown as ProductChat);
       loadProductChatMessages(existing.id);
     } else {
       const { data: newChat } = await supabase.from("product_chats").insert({
-        product_id: product.id, visitor_id: visitorId, visitor_name: "Pengunjung",
+        product_id: product.id, visitor_id: chatOwnerId, visitor_name: isBalanceLoggedIn && userBalance?.username ? userBalance.username : "Pengunjung",
       }).select().single();
       if (newChat) {
         setProductChat(newChat as unknown as ProductChat);
@@ -2585,25 +2626,26 @@ const Index = () => {
                   <Moon className="w-4 h-4" /> Gelap {theme === "dark" && "✓"}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme("gold")} className="gap-2 cursor-pointer">
-                  <Crown className="w-4 h-4" /> Emas {theme === "gold" && "✓"}
+                  <Crown className="w-4 h-4" /> Emas {theme === "gold" && "✓"}{lockedFor("gold") && <Lock className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-label="Khusus Membership" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme("diamond")} className="gap-2 cursor-pointer">
-                  <Diamond className="w-4 h-4" /> Diamond {theme === "diamond" && "✓"}
+                  <Diamond className="w-4 h-4" /> Diamond {theme === "diamond" && "✓"}{lockedFor("diamond") && <Lock className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-label="Khusus Membership" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme("silver")} className="gap-2 cursor-pointer">
-                  <Gem className="w-4 h-4" /> Silver {theme === "silver" && "✓"}
+                  <Gem className="w-4 h-4" /> Silver {theme === "silver" && "✓"}{lockedFor("silver") && <Lock className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-label="Khusus Membership" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme("platinum")} className="gap-2 cursor-pointer">
-                  <Sparkles className="w-4 h-4" /> Platinum {theme === "platinum" && "✓"}
+                  <Sparkles className="w-4 h-4" /> Platinum {theme === "platinum" && "✓"}{lockedFor("platinum") && <Lock className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-label="Khusus Membership" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme("purple")} className="gap-2 cursor-pointer">
-                  <Palette className="w-4 h-4" /> Ungu {theme === "purple" && "✓"}
+                  <Palette className="w-4 h-4" /> Ungu {theme === "purple" && "✓"}{lockedFor("purple") && <Lock className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-label="Khusus Membership" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={(e) => {
+                  if (lockedFor("custom")) { setTheme("custom"); return; }
                   e.preventDefault();
                   setTimeout(() => customBgInputRef.current?.click(), 150);
                 }} className="gap-2 cursor-pointer">
-                  <ImageIcon className="w-4 h-4" /> Custom Foto {theme === "custom" && "✓"}
+                  <ImageIcon className="w-4 h-4" /> Custom Foto {theme === "custom" && "✓"}{lockedFor("custom") && <Lock className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-label="Khusus Membership" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme("system")} className="gap-2 cursor-pointer">
                   <Smartphone className="w-4 h-4" /> Perangkat {theme === "system" && "✓"}
@@ -6210,11 +6252,7 @@ const Index = () => {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="font-bold text-sm truncate">{STORE_NAME}</p>
-                  {storePremium.isPremium && (
-                    <span className="inline-flex items-center rounded-full border border-zinc-400/70 bg-gradient-to-r from-zinc-300 via-slate-100 to-zinc-400 px-2.5 py-0.5 text-[11px] font-extrabold tracking-[0.25em] text-zinc-800 shadow-md">
-                      PRIORITAS
-                    </span>
-                  )}
+                  <MemberPriorityBadge tier={storePlus.tier} />
                 </div>
                 <PresenceStatus target="admin" prefix="Admin · " />
               </div>

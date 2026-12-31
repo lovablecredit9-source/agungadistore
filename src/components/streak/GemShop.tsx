@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Gem, Loader2, Sparkles, Crown, Plus, Minus, Lock, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { formatCompactNumber } from "@/lib/utils";
-import { useDiscountEvent } from "@/hooks/useDiscountEvent";
+import { usePurchaseDiscount } from "@/hooks/usePurchaseDiscount";
 import { eventPrice } from "@/lib/discountEvent";
 import { sendAdminWaNotif } from "@/lib/wa-notif";
 
@@ -28,7 +28,10 @@ function resolveActiveVisitor(fallback: string): string {
 
 export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
   const visitorId = resolveActiveVisitor(visitorIdProp);
-  const { pct: eventPct } = useDiscountEvent(); // diskon event global; harga final tetap dari server
+  // Persen yang akan dipotong server untuk akun ini: event, atau diskon top-up Gems tier Membership bila lebih besar (tidak ditumpuk).
+  const discount = usePurchaseDiscount(visitorId, "gems");
+  const eventPct = discount.pct;
+  const unitPrice = (price: number) => eventPrice(price, eventPct, discount.maxCut);
   const [open, setOpen] = useState(false);
   const [packages, setPackages] = useState<GemPackage[]>([]);
   const [myGems, setMyGems] = useState(0);
@@ -96,20 +99,25 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
     }
   };
 
+  // Satu nomor permintaan per percobaan beli (paket + jumlah): kirim ulang yang sama tidak memotong saldo dua kali.
+  const buyRequest = useRef<{ key: string; id: string } | null>(null);
   const doBuy = async (p: GemPackage, quantity: number, pin?: string) => {
+    const key = `${p.id}:${quantity}:${paySource}`;
+    if (buyRequest.current?.key !== key) buyRequest.current = { key, id: crypto.randomUUID() };
     setBuying(p.id);
     try {
       const { data, error } = await supabase.functions.invoke("gem-purchase", {
-        body: { visitorId, packageId: p.id, quantity, pin, paymentSource: paySource },
+        body: { visitorId, packageId: p.id, quantity, pin, paymentSource: paySource, requestId: buyRequest.current.id },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message || "Gagal");
-      toast({ title: "💎 Gem Dibeli!", description: `+${data.gems_added} 💎 (x${data.quantity})` });
+      toast({ title: "💎 Gem Dibeli!", description: `+${data.gems_added} 💎 (x${data.quantity})${data.price_paid != null ? ` · dibayar Rp${Number(data.price_paid).toLocaleString("id-ID")}${data.list_price > data.price_paid ? ` (harga awal Rp${Number(data.list_price).toLocaleString("id-ID")}, diskon ${data.discount_pct}%)` : ""}` : ""}` });
       sendAdminWaNotif("gem_purchase", {
         gem: data.gems_added,
         jumlah: data.quantity,
         paket: p.name || p.id,
       }, visitorId);
       setPkgQty(p.id, 1);
+      buyRequest.current = null;
 
       await load();
       onUpdate?.();
@@ -237,7 +245,8 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
                 const isFirst = !!p.is_first_purchase_only;
                 const isUsed = isFirst && usedFirstIds.has(p.id);
                 const q = isFirst ? 1 : getQty(p.id);
-                const totalPrice = eventPrice(p.price, eventPct) * q;
+                const totalPrice = unitPrice(p.price) * q;
+                const listTotal = p.price * q;
                 return (
                   <motion.div
                     key={p.id}
@@ -322,7 +331,7 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
                           onClick={() => requestBuy(p)}
                           className="bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black h-8 disabled:opacity-50"
                         >
-                          {isUsed ? "Terpakai" : (buying === p.id ? <Loader2 className="w-3 h-3 animate-spin" /> : `Rp${totalPrice.toLocaleString("id-ID")}${eventPct > 0 ? ` · -${eventPct}%` : ""}`)}
+                          {isUsed ? "Terpakai" : (buying === p.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <span className="flex flex-col items-end leading-tight" data-testid="gem-price">{totalPrice < listTotal && <span className="text-[9px] font-semibold line-through opacity-80">Rp{listTotal.toLocaleString("id-ID")}</span>}<span>Rp{totalPrice.toLocaleString("id-ID")}</span></span>)}
                         </Button>
                       </div>
                     </div>
@@ -332,6 +341,7 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
                   </>
                 );
               })()}
+              {eventPct > 0 && <p role="status" data-testid="gem-discount-note" className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2 py-1.5 text-center text-[11px] font-bold text-emerald-300">{discount.label} sudah dihitung di semua harga paket</p>}
               <p className="text-[10px] text-white/50 text-center">💡 Pembelian potong saldo akun login{hasPin ? " · Dilindungi PIN" : ""}</p>
             </div>
           )}
@@ -350,7 +360,8 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
             <div className="space-y-3">
               <p className="text-xs text-white/70 text-center">
                 Beli <span className="font-bold text-cyan-300">{pinDialog.pkg.name}</span> x{pinDialog.quantity} <br />
-                Total: <span className="font-bold text-emerald-400">Rp{(eventPrice(pinDialog.pkg.price, eventPct) * pinDialog.quantity).toLocaleString("id-ID")}</span>
+                {eventPct > 0 && <><span className="line-through opacity-70">Rp{(pinDialog.pkg.price * pinDialog.quantity).toLocaleString("id-ID")}</span> · <span className="font-bold text-emerald-300">{discount.label}</span><br /></>}
+                Total: <span className="font-bold text-emerald-400" data-testid="gem-pin-total">Rp{(unitPrice(pinDialog.pkg.price) * pinDialog.quantity).toLocaleString("id-ID")}</span>
               </p>
               <Input
                 type="password"

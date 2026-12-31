@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@/lib/router-compat";
 import { supabase } from "@/integrations/supabase/client";
 import { useDiscountEvent } from "@/hooks/useDiscountEvent";
+import { usePurchaseDiscount } from "@/hooks/usePurchaseDiscount";
 import { eventPrice } from "@/lib/discountEvent";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -142,6 +143,9 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
   const [redeemingPower, setRedeemingPower] = useState<string | null>(null);
   const { pct: eventPct } = useDiscountEvent(); // diskon event global (tampilan; harga akhir Mystery Box dihitung server)
   const mysteryGemCost = eventPrice(5, eventPct);
+  // Top-up Koin Streak: persen yang dipotong server untuk akun ini (event atau diskon tier Membership, yang terbesar).
+  const coinDiscount = usePurchaseDiscount(visitorId, "coins");
+  const topupRequest = useRef<{ pkg: string; id: string } | null>(null);
   const [longestStreak, setLongestStreak] = useState(0);
   const [totalClaims, setTotalClaims] = useState(0);
   const [celebrate, setCelebrate] = useState<{ show: boolean; msg: string }>({ show: false, msg: "" });
@@ -385,17 +389,20 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
     }
     setToppingUp(true);
     setTopupPkgId(pkgId);
+    // Satu nomor permintaan per percobaan beli: kirim ulang yang sama tidak memotong saldo dua kali.
+    if (topupRequest.current?.pkg !== pkgId) topupRequest.current = { pkg: pkgId, id: crypto.randomUUID() };
     try {
       const { data, error } = await supabase.functions.invoke("purchase-streak-coins", {
-        body: { visitorId, packageId: pkgId, pin: topupPin.trim(), action: "purchase", paymentSource: topupSource },
+        body: { visitorId, packageId: pkgId, pin: topupPin.trim(), action: "purchase", paymentSource: topupSource, requestId: topupRequest.current.id },
       });
       if (error || data?.error) {
         toast({ title: "Gagal top up", description: data?.error || error?.message, variant: "destructive" });
       } else {
         toast({
           title: "🎉 Top Up Berhasil!",
-          description: `+${data.coins_added.toLocaleString("id-ID")} koin. Sisa saldo: Rp${data.balance_remaining.toLocaleString("id-ID")}`,
+          description: `+${data.coins_added.toLocaleString("id-ID")} koin${data.price_paid != null && data.list_price > data.price_paid ? ` · dibayar Rp${Number(data.price_paid).toLocaleString("id-ID")} (harga awal Rp${Number(data.list_price).toLocaleString("id-ID")}, diskon ${data.discount_pct}%)` : ""}. Sisa saldo: Rp${data.balance_remaining.toLocaleString("id-ID")}`,
         });
+        topupRequest.current = null;
         setTopupPin("");
         loadAll();
       }
@@ -702,6 +709,7 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
                 <Wallet className="w-4 h-4 icon-3d-coin" strokeWidth={2.5} />
                 <span className="text-xs font-black neon-text-cyan tracking-widest uppercase">Top Up Koin (Bayar Saldo)</span>
               </div>
+              {coinDiscount.pct > 0 && <p role="status" data-testid="coin-discount-note" className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2 py-1 text-center text-[11px] font-bold text-emerald-300">{coinDiscount.label} sudah dihitung di harga paket</p>}
               <div className="grid grid-cols-2 gap-2">
                 {coinPackages.map((pkg) => (
                   <button
@@ -715,7 +723,10 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
                       <span className="text-sm font-black text-white tabular-nums">{formatCompactNumber(pkg.coins)}</span>
                       <Coins className="w-3.5 h-3.5 icon-3d-coin" strokeWidth={2.5} />
                     </div>
-                    <div className="text-[10px] font-bold neon-text-yellow tabular-nums">Rp{pkg.price.toLocaleString("id-ID")}</div>
+                    <div className="text-[10px] font-bold neon-text-yellow tabular-nums" data-testid="coin-price">
+                      {coinDiscount.pct > 0 && eventPrice(pkg.price, coinDiscount.pct, coinDiscount.maxCut) < pkg.price && <span className="mr-1 font-semibold text-white/60 line-through">Rp{pkg.price.toLocaleString("id-ID")}</span>}
+                      Rp{eventPrice(pkg.price, coinDiscount.pct, coinDiscount.maxCut).toLocaleString("id-ID")}
+                    </div>
                     {toppingUp && topupPkgId === pkg.id && (
                       <Loader2 className="w-3 h-3 animate-spin text-cyan-300 absolute top-2 right-2" />
                     )}

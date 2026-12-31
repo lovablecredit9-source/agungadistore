@@ -7,7 +7,7 @@ const rp = (n: number) => "Rp" + Number(n || 0).toLocaleString("id-ID");
 const num = (n: number) => Number(n || 0).toLocaleString("id-ID");
 const gb = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 
-export const PRIORITY_LABEL: Record<StoreTier, string> = { premium: "👑 Membership Priority", plus: "💎 Priority Plus", plusplus: "🔱 Priority Plus Pro 🔥" };
+export const PRIORITY_LABEL: Record<StoreTier, string> = { premium: "🟠 Membership Priority", plus: "🔴 Priority Plus", plusplus: "🟢🔥 Priority Plus Pro" };
 export const TIER_TAG: Record<StoreTier, string> = { premium: "KLASIK", plus: "RECOMMENDED", plusplus: "ULTIMATE EXCLUSIVE" };
 
 export interface CategoryRow { label: string; values: Record<StoreTier, string> }
@@ -21,7 +21,7 @@ const SPEC: [string, [string, Cell][]][] = [
     ["Diskon pembelian fitur", (c) => c.general_discount_pct > 0 && `${c.general_discount_pct}%`],
     ["Diskon top-up Gems", (c) => c.topup_gem_pct > 0 && `${c.topup_gem_pct}%`],
     ["Diskon top-up Koin Streak", (c) => c.topup_coin_pct > 0 && `${c.topup_coin_pct}%`],
-    ["Bonus deposit Saldo IN", (c) => c.deposit_bonus_enabled && c.deposit_bonus_pct > 0 && `${c.deposit_bonus_pct}%${c.deposit_bonus_max_tx ? ` · maks. ${rp(c.deposit_bonus_max_tx)}/deposit` : ""}`],
+    ["Bonus deposit Saldo IN", (c) => (c.deposit_bonus_enabled && c.deposit_bonus_pct > 0 ? `${c.deposit_bonus_pct}%${c.deposit_bonus_max_tx ? ` · maks. ${rp(c.deposit_bonus_max_tx)}/deposit` : ""}` : "Bonus reguler")],
     ["Voucher tambahan per bulan", (c) => c.vouchers_enabled && c.voucher_count > 0 && `${c.voucher_count} × ${rp(c.voucher_amount)}`],
     ["Flash Sale lebih awal", (c) => c.flash_early_minutes > 0 && `${c.flash_early_minutes} menit`],
   ]],
@@ -81,18 +81,20 @@ export function cardHighlights(c: MembershipConfig, tier: StoreTier): string[] {
   ].filter(Boolean).slice(0, 6) as string[];
 }
 
-export type HistoryKind = "Pembelian" | "Voucher" | "Bonus harian" | "Bonus bulanan" | "Fire Pass" | "Bonus deposit" | "Pemakaian" | "Event" | "Klaim";
+export type HistoryKind = "Diskon" | "Pembelian" | "Voucher" | "Bonus harian" | "Bonus bulanan" | "Fire Pass" | "Bonus deposit" | "Pemakaian" | "Event" | "Klaim";
 export interface HistoryRow { kind: HistoryKind; text: string; at: string }
+const TIER_LABEL: Record<string, string> = { premium: "Membership", plus: "Membership+", plusplus: "Membership++" };
 const GRANT_KIND: Record<string, HistoryKind> = { daily: "Bonus harian", monthly: "Bonus bulanan", firepass: "Fire Pass", deposit_bonus: "Bonus deposit", perk_use: "Pemakaian", event: "Event" };
 
 /** Riwayat Eksklusif: gabungan pembelian, voucher, klaim dan semua bonus yang tercatat di server, terbaru dulu. */
 export function exclusiveHistory(s: MembershipState | undefined | null): HistoryRow[] {
   if (!s) return [];
   const rows: HistoryRow[] = [
-    ...s.history.map((h) => ({ kind: "Pembelian" as const, text: `${h.plan_name} · ${h.duration_days} hari · ${rp(h.price_paid)}${h.gifted_by_name ? ` · dari @${h.gifted_by_name}` : ""}`, at: h.created_at || h.starts_at })),
+    ...s.history.map((h) => ({ kind: "Pembelian" as const, text: `${h.plan_name} · ${h.duration_days} hari · ${rp(h.price_paid)}${h.discount_applied ? ` (harga awal ${rp(h.list_price || 0)}, potongan ${rp(h.discount_applied)})` : ""}${h.gifted_by_name ? ` · dari @${h.gifted_by_name}` : ""}${h.ended_reason?.startsWith("tier_change") ? " · dihentikan karena ganti tier" : ""}`, at: h.created_at || h.starts_at })),
     ...s.vouchers.map((v) => ({ kind: "Voucher" as const, text: `${rp(v.discount_amount)} · ${v.code} · ${v.used_count >= v.max_uses ? "digunakan" : "diterima"}`, at: v.expires_at || "" })),
     ...s.claims.filter((c) => c.claim_type !== "daily_voucher").map((c) => ({ kind: "Klaim" as const, text: c.reward_summary, at: c.created_at })),
     ...(s.v4?.grants || []).map((g) => ({ kind: GRANT_KIND[g.kind] || ("Klaim" as const), text: g.summary, at: g.created_at })),
+    ...(s.discounts || []).map((d) => ({ kind: "Diskon" as const, text: `${d.kind === "gems" ? "Top-up Gems" : "Top-up Koin Streak"} · ${d.item || ""} · harga awal ${rp(d.list_price)} · ${d.source === "member" && d.tier ? TIER_LABEL[d.tier] || "Membership" : "Event"} ${d.pct}% (−${rp(d.cut)}) · dibayar ${rp(d.paid)}`, at: d.created_at })),
   ];
   return rows.filter((r) => r.text).sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
 }
@@ -105,4 +107,11 @@ export const perkLeft = (s: MembershipState | undefined | null, kind: "skip_ques
 export function usableMemberVouchers(vouchers: MembershipState["vouchers"] | undefined | null, price: number, now = Date.now()): MembershipState["vouchers"] {
   return (vouchers || []).filter((v) => v.used_count < v.max_uses && (!v.expires_at || new Date(v.expires_at).getTime() > now)
     && v.source !== "lucky_spin" && !v.source.startsWith("plus_") && price >= (Number(v.min_purchase) || 0));
+}
+
+/** Manfaat yang berbeda antara dua tier (untuk peringatan upgrade/downgrade), dari pengaturan server. */
+export function changedBenefits(configs: Record<StoreTier, MembershipConfig>, from: StoreTier, to: StoreTier): { label: string; before: string; after: string }[] {
+  return benefitCategories(configs).flatMap((c) => c.rows).filter((r) => r.values[from] !== r.values[to])
+    .map((r) => ({ label: r.label, before: r.values[from], after: r.values[to] }))
+    .filter((r, i, all) => all.findIndex((x) => x.label === r.label) === i);
 }

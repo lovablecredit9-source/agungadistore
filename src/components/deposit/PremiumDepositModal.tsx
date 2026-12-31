@@ -3,6 +3,7 @@ import { Check, ChevronLeft, Copy, History, KeyRound, Loader2, QrCode, ScanLine,
 import { Button } from "@/components/ui/button";
 import { DEPOSIT_STEPS, QUICK_AMOUNTS, digitsOnly, formatRupiah, validateDepositAmount, depositStepIndex } from "./depositLogic";
 import DepositSummary, { useDepositPreview } from "./DepositSummary";
+import DepositBonusRules from "./DepositBonusRules";
 import DepositProofUpload from "./DepositProofUpload";
 
 export interface EwalletConfig { name: string; number: string; holder?: string; logo?: string }
@@ -276,6 +277,7 @@ export default function PremiumDepositModal({ visitorId, ewallets, qrisUrl, hasP
 
               {/* Summary — pembagian dari server */}
               <DepositSummary amount={error ? 0 : amount} preview={error ? null : preview} loading={previewLoading} />
+              <DepositBonusRules visitorId={visitorId} />
 
               {submitError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs font-semibold text-destructive flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" /> {submitError}</div>}
 

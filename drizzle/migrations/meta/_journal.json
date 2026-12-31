@@ -365,6 +365,27 @@
       "when": 1798702730454,
       "tag": "0051_membership_voucher_lookup_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798715704807,
+      "tag": "0052_membership_v5_checkout_tier_change",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798715910567,
+      "tag": "0053_membership_v5_coin_pay_and_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798716674577,
+      "tag": "0054_gem_purchase_idempotent_request",
+      "breakpoints": true
     }
   ]
 }

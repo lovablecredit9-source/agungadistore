@@ -9,6 +9,7 @@ import { BanBanner } from "@/components/BanBanner";
 import BalanceAnalytics from "@/components/BalanceAnalytics";
 import WalletCurrencyGrid from "@/components/wallet/WalletCurrencyGrid";
 import MembershipHomeSection from "@/components/wallet/MembershipHomeSection";
+import MemberAccountName from "@/components/membership/MemberAccountName";
 
 interface BalanceTx {
   id: string;
@@ -128,7 +129,7 @@ export default function WalletDashboard({
                 </span>
                 <span className="px-1.5 py-0.5 rounded-full bg-green-500/15 border border-green-500/30 text-green-500 text-[8px] font-bold">LIVE</span>
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1 truncate">Hai, <span className="font-bold text-foreground">{username}</span> 👋</p>
+              <p className="mt-1 flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"><span className="shrink-0">Hai,</span> <MemberAccountName visitorId={visitorId} name={username} className="font-bold text-foreground" /> <span className="shrink-0">👋</span></p>
             </div>
             <div className="relative">
               <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-emerald-500 via-cyan-400 to-purple-500 blur-md opacity-70 animate-pulse" />

@@ -64,11 +64,11 @@ export default function DepositSummary({ amount, preview, loading, status }: Pro
             <span className="text-sm font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">+{formatRupiah(amount)}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-2 text-xs text-foreground min-w-0"><span className="w-7 h-7 shrink-0 rounded-lg bg-cyan-500/15 flex items-center justify-center"><Gift className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" /></span><span className="truncate">{preview?.member ? "Bonus Membership" : "Bonus Saldo IN"}{preview && preview.bonus > 0 ? ` (${preview.bonus_percent}%)` : ""}</span></span>
+            <span className="flex items-center gap-2 text-xs text-foreground min-w-0"><span className="w-7 h-7 shrink-0 rounded-lg bg-cyan-500/15 flex items-center justify-center"><Gift className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" /></span><span className="truncate">{preview?.member ? `Bonus ${preview.tier === "plusplus" ? "Membership++" : preview.tier === "plus" ? "Membership+" : "Membership"}` : "Bonus Saldo IN"}{preview && preview.bonus > 0 ? ` (${preview.bonus_percent}%)` : ""}</span></span>
             <span className="text-sm font-extrabold tabular-nums text-cyan-600 dark:text-cyan-400">{preview ? `+${formatRupiah(bonus)}` : "—"}</span>
           </div>
           {preview?.member && preview.capped && (
-            <p className="text-[10px] text-muted-foreground">Bonus Membership dibatasi kuota per deposit, harian dan bulanan.</p>
+            <p className="text-[10px] text-muted-foreground">Bonus Membership dibatasi kuota yang diatur admin.</p>
           )}
           {preview && bonus === 0 && amount > 0 && (
             <p className="text-[10px] text-muted-foreground">Bonus Saldo IN berlaku untuk deposit minimal {formatRupiah(preview.min_bonus_amount)}.</p>

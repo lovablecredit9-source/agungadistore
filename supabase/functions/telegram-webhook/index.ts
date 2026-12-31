@@ -3,7 +3,7 @@ import { setAccountPin, verifyAccountPin, accountHasPin, accountPinVisitorId } f
 import { verifyMfa, MFA_LOCK_MESSAGE } from "../_shared/mfa.ts";
 import { botLoginAlert } from "../_shared/login-alert.ts";
 import { runInBackground } from "../_shared/security-events.ts";
-import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+import { applyEventDiscount, getDiscountInfo, getEventDiscountPct } from "../_shared/event-discount.ts";
 import {
   readForceJoinConfig, isConfigComplete, checkMember, checkMemberFollowMigration, evaluateAccess, isCacheFresh, isOwnerUser,
   welcomeText, welcomeKeyboard, grantedText, GRANTED_KB, incompleteText, incompleteKeyboard,
@@ -3120,7 +3120,11 @@ async function showBelanja(token: string, chatId: string, editMsgId: number | nu
   });
 }
 
-async function listBuy(admin: any, token: string, chatId: string, t: string, editMsgId: number | null = null) {
+/** Jenis diskon paket: Gems dan Koin Streak memakai diskon top-up tier Membership akun (atau event bila lebih besar). */
+const buyKind = (t: string) => (t === "g" ? "gems" : t === "k" ? "coins" : "general") as "gems" | "coins" | "general";
+const buyVisitor = (t: string, visitorId: string | null) => (t === "g" || t === "k" ? visitorId : null);
+
+async function listBuy(admin: any, token: string, chatId: string, t: string, editMsgId: number | null = null, visitorId: string | null = null) {
   const cfg = BUY_CFG[t];
   if (!cfg) return;
   const { data: rows } = await admin.from(cfg.table).select("*").eq("is_active", true).order("sort_order").limit(20);
@@ -3129,9 +3133,10 @@ async function listBuy(admin: any, token: string, chatId: string, t: string, edi
     await sendOrEdit(token, chatId, editMsgId, { text: `${cfg.icon} <b>${cfg.label}</b>\n\nBelum ada paket tersedia.`, parse_mode: "HTML", reply_markup: backKb([[{ text: "🛍️ Belanja", callback_data: "belanja" }]]) });
     return;
   }
-  const evPct = await getEventDiscountPct(admin); // diskon event global (paket, bukan produk toko)
+  const disc = await getDiscountInfo(admin, buyVisitor(t, visitorId), buyKind(t)); // event, atau diskon top-up Membership akun bila lebih besar
+  const evPct = disc.pct;
   let text = `${cfg.icon} <b>${cfg.label}</b>\n\n`;
-  if (evPct > 0) text += `🎆 <b>Diskon ${evPct}% Tahun Baru aktif</b>\n\n`;
+  if (evPct > 0) text += disc.source === "member" ? `👑 <b>Diskon Membership ${evPct}% aktif</b>\n\n` : `🎆 <b>Diskon ${evPct}% Tahun Baru aktif</b>\n\n`;
   const kbRows: any[] = [];
   for (const it of list) {
     const nm = it[cfg.name] || "Paket";
@@ -3161,7 +3166,7 @@ async function buyConfirm(admin: any, token: string, chatId: string, t: string, 
     await sendOrEdit(token, chatId, editMsgId, { text: "⚠️ Paket tidak tersedia lagi.", reply_markup: backKb([[{ text: "🛍️ Belanja", callback_data: "belanja" }]]) });
     return;
   }
-  const price = applyEventDiscount(Number(it[cfg.price] || 0), await getEventDiscountPct(admin)).final; // harga dihitung ulang saat bayar
+  const price = applyEventDiscount(Number(it[cfg.price] || 0), await getEventDiscountPct(admin, buyVisitor(t, visitorId), buyKind(t))).final; // harga dihitung ulang saat bayar (termasuk diskon top-up Membership)
   const nm = it[cfg.name] || "Paket";
   const pinRow = (await accountHasPin(admin, visitorId)) ? { pin_hash: "set" } : null;
   if (!pinRow?.pin_hash) {
@@ -3238,7 +3243,7 @@ async function handleBuyStep(admin: any, token: string, chatId: string, data: an
   const cfg = BUY_CFG[t];
   const { data: it } = await admin.from(cfg.table).select("*").eq("id", id).eq("is_active", true).maybeSingle();
   if (!cfg || !it) { await clearState(admin, chatId); await tgApi(token, "sendMessage", { chat_id: chatId, text: "⚠️ Paket sudah tidak tersedia. Transaksi dibatalkan.", reply_markup: backKb([[{ text: "🛍️ Belanja", callback_data: "belanja" }]]) }); return; }
-  const price = applyEventDiscount(Number(it[cfg.price] || 0), await getEventDiscountPct(admin)).final; // harga dihitung ulang saat bayar
+  const price = applyEventDiscount(Number(it[cfg.price] || 0), await getEventDiscountPct(admin, buyVisitor(t, visitorId), buyKind(t))).final; // harga dihitung ulang saat bayar (termasuk diskon top-up Membership)
   const nm = it[cfg.name] || "Paket";
 
   const { data: u } = await admin.from("user_balances").select("username, balance, bonus_balance").eq("visitor_id", visitorId).maybeSingle();
@@ -4794,7 +4799,7 @@ Deno.serve(async (req) => {
       }
 
 
-      if (key.startsWith("buylist_")) { await listBuy(admin, token, chatId, key.slice(8), editMsgId); return new Response(JSON.stringify({ ok: true })); }
+      if (key.startsWith("buylist_")) { await listBuy(admin, token, chatId, key.slice(8), editMsgId, row.tg_visitor_id); return new Response(JSON.stringify({ ok: true })); }
       if (key.startsWith("buym_")) { await buyConfirm(admin, token, chatId, "m", key.slice(5), row.tg_visitor_id, editMsgId); return new Response(JSON.stringify({ ok: true })); }
       if (key.startsWith("buyc_")) { await buyConfirm(admin, token, chatId, "c", key.slice(5), row.tg_visitor_id, editMsgId); return new Response(JSON.stringify({ ok: true })); }
       if (key.startsWith("buyg_")) { await buyConfirm(admin, token, chatId, "g", key.slice(5), row.tg_visitor_id, editMsgId); return new Response(JSON.stringify({ ok: true })); }

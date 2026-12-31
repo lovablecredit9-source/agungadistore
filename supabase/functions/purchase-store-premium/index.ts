@@ -3,11 +3,12 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { z } from "npm:zod@3.25.76";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 import { accountPinVisitorId, verifyAccountPin } from "../_shared/pin.ts";
-import { extendWindow, tierLabel, type Tier } from "../_shared/store-membership.ts";
+import { extendWindow, themeAllowed, tierLabel, type Tier } from "../_shared/store-membership.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: corsHeaders });
 const schema = z.object({
-  action: z.enum(["purchase", "gift_lookup", "state", "claim", "gift_extra", "set_effect", "event_state", "event_claim"]).default("purchase"),
+  action: z.enum(["purchase", "gift_lookup", "state", "claim", "gift_extra", "set_effect", "set_theme", "event_state", "event_claim"]).default("purchase"),
+  quantity_plan: z.number().int().min(1).max(12).optional(), ack: z.boolean().optional(), theme: z.string().max(16).optional(),
   effectOff: z.boolean().optional(), eventKind: z.enum(["voucher", "storage", "free_plus"]).optional(),
   visitorId: z.string().max(128).optional(), planId: z.string().uuid().optional(), query: z.string().max(64).optional(),
   giftUsername: z.string().min(3).max(64).optional(), confirmedRecipientId: z.string().uuid().optional(),
@@ -20,6 +21,7 @@ const errors: Record<string, string> = {
   PLAN_UNAVAILABLE: "Paket sudah tidak tersedia.", TIER_DISABLED: "Tier sedang dinonaktifkan admin.", GIFT_DISABLED: "Gift sedang dinonaktifkan admin.",
   VOUCHER_INVALID: "Voucher tidak berlaku untuk pembelian ini.", INSUFFICIENT_BALANCE: "Saldo tidak cukup untuk membeli paket ini.", PRICE_CHANGED: "Harga paket telah berubah. Periksa harga lalu konfirmasi ulang.",
   INSUFFICIENT_GIFT: "Jumlah hadiah yang dimiliki tidak cukup.", INSUFFICIENT_GEMS: "Gems yang dimiliki tidak cukup.", GIFT_ITEM_INVALID: "Item hadiah tidak ada, sudah digunakan, atau kedaluwarsa.", RECIPIENT_MEMBERSHIP_REQUIRED: "Penerima harus memiliki Membership+ aktif untuk voucher ini.",
+  TIER_CHANGE_ACK: "Baca peringatan perubahan tier dan centang persetujuannya dulu.", QTY_INVALID: "Jumlah paket harus 1 sampai 12.",
   REQUEST_CONFLICT: "Permintaan ini sudah dipakai untuk transaksi berbeda.", BENEFIT_DISABLED: "Manfaat sedang dinonaktifkan admin.", REWARD_NOT_CONFIGURED: "Hadiah belum diatur admin.", ACCOUNT_NOT_FOUND: "Akun saldo tidak ditemukan.",
 };
 Deno.serve(async (req) => {
@@ -30,9 +32,16 @@ Deno.serve(async (req) => {
     const body = parsed.data;
     const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", { auth: { autoRefreshToken: false, persistSession: false } });
     const account = await accountPinVisitorId(admin, body.visitorId || "");
-    const identity = await resolveWalletIdentity(req, admin, account);
-    if (!identity.ok) return reply({ error: identity.error, needLogin: true }, identity.status);
-    const { data: buyer } = await admin.from("user_balances").select("id,visitor_id,username").eq("id", identity.walletId).single();
+    let identity = await resolveWalletIdentity(req, admin, account);
+    // Membaca hak membership tidak bergantung pada sesi login: tier, masa aktif dan bonus tetap terbaca dari akun saldo.
+    // Tanpa sesi, data pribadi (kode voucher, hadiah, catatan diskon) tidak dikirim, dan pembelian/klaim tetap ditolak.
+    let limited: string | null = null;
+    if (!identity.ok && body.action === "state" && account) {
+      const { data: w } = await admin.from("user_balances").select("id,visitor_id").eq("visitor_id", account).maybeSingle();
+      if (w) { console.warn("membership state without session", w.id, identity.code); limited = identity.code; identity = { ok: true, via: "legacy", walletId: w.id, visitorId: w.visitor_id }; }
+    }
+    if (!identity.ok) return reply({ error: identity.error, needLogin: true, code: identity.code }, identity.status);
+    const { data: buyer } = await admin.from("user_balances").select("id,visitor_id,username,balance").eq("id", identity.walletId).single();
     if (!buyer) return reply({ error: "Login akun saldo dulu.", needLogin: true }, 401);
     const lookup = async (name: string) => {
       const username = name.trim().replace(/^@/, "");
@@ -50,6 +59,14 @@ Deno.serve(async (req) => {
       const { error } = await admin.from("user_balances").update({ member_effect_off: body.effectOff === true }).eq("id", buyer.id);
       if (error) throw error;
       return reply({ ok: true, effect_off: body.effectOff === true });
+    }
+    if (body.action === "set_theme") {
+      const theme = body.theme || "";
+      const { data: info } = await admin.rpc("get_store_plus_info", { p_visitor_id: buyer.visitor_id });
+      if (!themeAllowed(theme, info?.tier)) return reply({ error: "Tema ini khusus Membership yang sesuai.", locked: true }, 403);
+      const { error } = await admin.from("user_balances").update({ theme_pref: theme }).eq("id", buyer.id);
+      if (error) throw error;
+      return reply({ ok: true, theme });
     }
     if (body.action === "event_state" || body.action === "event_claim") {
       let claim: unknown = null;
@@ -74,9 +91,11 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.rpc("store_membership_state", { p_visitor_id: buyer.visitor_id });
       if (error) throw error;
       const { data: v4 } = await admin.rpc("store_membership_extras", { p_ub: buyer.id });
+      if (limited) return reply({ ...data, vouchers: [], gifts: [], extra_gifts: [], storage_items: [], discounts: [], v4: v4 ? { ...v4, anon_vouchers: [] } : null, session: false, session_code: limited });
+      const { data: discounts } = await admin.from("purchase_discount_log").select("kind,item,list_price,tier,source,pct,cut,paid,created_at").eq("user_balance_id", buyer.id).order("created_at", { ascending: false }).limit(40);
       const { data: extras } = await admin.from("store_member_gifts").select("trx_id,recipient_username,kind,quantity,created_at,status").eq("buyer_id",buyer.id).order("created_at",{ ascending:false }).limit(40);
       const { data: storage } = await admin.from("user_music_storage").select("voucher_code,storage_mb,expires_at").eq("visitor_id",buyer.visitor_id).order("redeemed_at",{ ascending:false }).limit(40);
-      return reply({ ...data, extra_gifts: extras || [], storage_items: storage || [], v4: v4 || null });
+      return reply({ ...data, extra_gifts: extras || [], storage_items: storage || [], discounts: discounts || [], v4: v4 || null, session: true });
     }
     if (body.action === "gift_extra") {
       const { data: banned } = await admin.rpc("is_account_banned", { p_visitor_id: buyer.visitor_id });
@@ -114,20 +133,30 @@ Deno.serve(async (req) => {
       if (!r || r.id === buyer.id || r.id !== body.confirmedRecipientId) return reply({ error: "Penerima berubah atau tidak valid. Cari dan konfirmasi username lagi." }, 400);
       recipient = r;
     }
+    const qty = body.quantity_plan ?? 1;
     if (body.quoteOnly) {
       // Harga dan voucher dihitung oleh aturan yang sama dengan saat membayar (store_membership_price).
-      const { data: price, error: priceErr } = await admin.rpc("store_membership_price", { p_buyer: buyer.id, p_plan: plan.id, p_voucher: body.voucherCode?.trim() || null });
+      const { data: price, error: priceErr } = await admin.rpc("store_membership_price", { p_buyer: buyer.id, p_plan: plan.id, p_voucher: body.voucherCode?.trim() || null, p_qty: qty });
       if (priceErr) throw priceErr;
       if (!price?.ok) return reply({ error: price?.reason || errors[price?.code] || errors.VOUCHER_INVALID, voucherError: price?.code === "VOUCHER_INVALID" }, 400);
-      const { data: last } = await admin.from("store_premium_subscriptions").select("expires_at").eq("user_balance_id", recipient.id).eq("tier", tier).eq("is_active", true).gt("expires_at", new Date().toISOString()).order("expires_at", { ascending: false }).limit(1).maybeSingle();
-      const win = extendWindow(last?.expires_at || null, plan.duration_days);
-      return reply({ quote: true, tier, plan_name: plan.name, duration_days: plan.duration_days, price: price.price, final_price: price.final, discount: price.cut, voucher_used: price.voucher_used === true, voucher_note: price.voucher_note || null, expires_at: win.expiresAt, renewal: win.renewal, recipient: recipient.username, note: "Masa aktif tier lain tetap utuh. Tier tertinggi aktif menentukan manfaat; tidak ada klaim ganda." });
+      // Jenis pembelian (baru / perpanjangan / upgrade / downgrade) dihitung fungsi yang sama dengan saat membayar.
+      const { data: change, error: chErr } = await admin.rpc("_store_membership_change", { p_ub: recipient.id, p_tier: tier });
+      if (chErr) throw chErr;
+      const gift = recipient.id !== buyer.id;
+      const kind = gift ? (change?.same_expires_at ? "renew" : "new") : change?.kind || "new";
+      const days = plan.duration_days * qty;
+      const win = extendWindow(change?.same_expires_at || null, days);
+      return reply({ quote: true, tier, plan_name: plan.name, unit_price: plan.price, quantity: qty, duration_days: days, price: price.price, final_price: price.final, discount: price.cut,
+        voucher_used: price.voucher_used === true, voucher_note: price.voucher_note || null, expires_at: win.expiresAt, renewal: win.renewal, recipient: recipient.username,
+        change: kind, current_expires_at: change?.same_expires_at || null,
+        previous_tier: gift ? null : change?.previous_tier || null, previous_expires_at: gift ? null : change?.previous_expires_at || null, previous_days_left: gift ? null : change?.previous_days_left ?? null,
+        balance: Number(buyer.balance), enough: Number(buyer.balance) >= Number(price.final) });
     }
     if (!body.pin) return reply({ needPin: true, error: "Masukkan PIN pembeli untuk membayar." });
     const pinErr = await verifyAccountPin(admin, buyer.visitor_id, body.pin);
     if (pinErr) { console.warn("membership purchase rejected", buyer.id, pinErr); return reply({ needPin: true, pinMissing: pinErr.startsWith("PIN belum"), pinError: true, error: pinErr }); }
     if (!body.requestId) return reply({ error: "Konfirmasi pembelian ulang untuk mendapatkan nomor transaksi." }, 400);
-    const { data, error } = await admin.rpc("store_membership_purchase", { p_buyer: buyer.id, p_recipient: recipient.id, p_plan: plan.id, p_ref: body.requestId, p_voucher: body.voucherCode?.trim() || null, p_expected: body.expectedPrice ?? null });
+    const { data, error } = await admin.rpc("store_membership_purchase", { p_buyer: buyer.id, p_recipient: recipient.id, p_plan: plan.id, p_ref: body.requestId, p_voucher: body.voucherCode?.trim() || null, p_expected: body.expectedPrice ?? null, p_qty: qty, p_ack: body.ack === true });
     if (error) throw error;
     try { await admin.rpc("store_membership_grant", { p_ub: recipient.id }); } catch (_) { /* jadwal per jam akan memberikannya */ }
     return reply({ ...data, label: tierLabel(tier) });
@@ -137,6 +166,6 @@ Deno.serve(async (req) => {
     // Alasan penolakan voucher dikirim database sebagai "VOUCHER_INVALID|alasan".
     const reason = known === "VOUCHER_INVALID" ? msg.split("VOUCHER_INVALID|")[1]?.trim() : "";
     console.error("purchase-store-premium", known || msg);
-    return reply({ error: reason || (known ? errors[known] : "Permintaan gagal diproses. Saldo dan hak membership tidak berubah."), voucherError: known === "VOUCHER_INVALID" }, known ? 400 : 500);
+    return reply({ error: reason || (known ? errors[known] : "Permintaan gagal diproses. Saldo dan hak membership tidak berubah."), voucherError: known === "VOUCHER_INVALID", code: known || "server_error" }, known ? 400 : 500);
   }
 });

@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import MembershipHomeSection from "@/components/wallet/MembershipHomeSection";
+import MemberAccountName from "@/components/membership/MemberAccountName";
 import { useWalletSummary } from "@/hooks/useWalletSummary";
 
 export type HomeTarget = { tab?: string; path?: string };
@@ -141,7 +142,7 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">Selamat datang kembali,</p>
-            <h2 className="mt-0.5 truncate text-xl font-bold tracking-tight text-foreground lg:text-2xl">{user.username}</h2>
+            <h2 className="mt-0.5 flex min-w-0 text-xl font-bold tracking-tight text-foreground lg:text-2xl"><MemberAccountName visitorId={user.visitor_id} name={user.username} /></h2>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button onClick={() => onOpen({ tab: "botnotif" })} aria-label={`Notifikasi${stats?.unread ? `, ${stats.unread} belum dibaca` : ""}`} className="relative grid h-10 w-10 place-items-center rounded-full hover:bg-muted active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

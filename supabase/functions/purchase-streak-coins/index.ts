@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin } from "../_shared/pin.ts";
-import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
+import { applyEventDiscount, getDiscountInfo } from "../_shared/event-discount.ts";
+import { discountNote, logDiscount } from "../_shared/discount-log.ts";
 import { z } from "https://esm.sh/zod@3.25.76";
 
 const corsHeaders = {
@@ -14,6 +15,8 @@ const requestSchema = z.object({
   pin: z.string().trim().min(1).optional(),
   action: z.enum(["get_packages", "purchase"]).default("purchase"),
   paymentSource: z.enum(["auto", "game", "main"]).default("auto"),
+  /** Nomor permintaan dari layar: permintaan yang sama tidak dipotong dua kali. */
+  requestId: z.string().trim().min(8).max(80).optional(),
 });
 
 async function sha256Hex(input: string) {
@@ -37,7 +40,7 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const { visitorId, packageId, pin, action, paymentSource } = parsed.data;
+    const { visitorId, packageId, pin, action, requestId } = parsed.data;
 
     if (action === "get_packages") {
       const { data } = await admin
@@ -63,8 +66,10 @@ Deno.serve(async (req) => {
       return Response.json({ error: "Paket koin tidak ditemukan" }, { status: 404, headers: corsHeaders });
     }
 
-    // Diskon event global (mis. Tahun Baru) dihitung di server.
-    const finalPrice = applyEventDiscount(pkg.price, await getEventDiscountPct(admin, visitorId, "coins")).final; // event atau diskon top-up Membership
+    // Diskon dihitung di server: event, atau diskon top-up Koin Streak milik tier Membership bila lebih besar (tidak ditumpuk).
+    const discount = await getDiscountInfo(admin, visitorId, "coins");
+    const listPrice = Math.max(0, Math.round(Number(pkg.price)));
+    const finalPrice = applyEventDiscount(listPrice, discount.pct).final;
 
     // Verify PIN
     if (!pin) return Response.json({ error: "PIN diperlukan", needPin: true }, { status: 403, headers: corsHeaders });
@@ -73,37 +78,37 @@ Deno.serve(async (req) => {
       return Response.json({ error: pinErr, needPin: true }, { status: 403, headers: corsHeaders });
     }
 
-    // Check balances - split between Saldo IN (game_balance) and Saldo Utama (user_balances)
-    const { data: gameBal } = await admin.from("game_balance").select("id, amount, total_spent").eq("visitor_id", visitorId).maybeSingle();
+    // Saldo IN hanya untuk produk toko. Koin Streak wajib Saldo Utama.
+    const { data: gameBal } = await admin.from("game_balance").select("amount").eq("visitor_id", visitorId).maybeSingle();
     const { data: balanceRow } = await admin.from("user_balances").select("id, balance").eq("visitor_id", visitorId).maybeSingle();
-    if (!balanceRow && !gameBal) {
+    if (!balanceRow) {
       return Response.json({ error: "Akun saldo tidak ditemukan" }, { status: 404, headers: corsHeaders });
     }
     const gameAmount = gameBal?.amount || 0;
-    const mainAmount = balanceRow?.balance || 0;
+    const payFromGame = 0;
+    const payFromMain = finalPrice;
+    const sourceLabel = "Saldo Utama";
 
-    let payFromGame = 0;
-    let payFromMain = 0;
-    let sourceLabel = "";
-    // Saldo IN (game_balance) hanya untuk produk toko. Koin Streak wajib Saldo Utama.
-    if (mainAmount < finalPrice) {
+    // Potong saldo + catat transaksi dalam satu langkah atomik. Permintaan yang sama (klik ganda / kirim ulang) tidak dipotong dua kali.
+    const description = `Beli ${pkg.coins.toLocaleString("id-ID")} Koin Streak (${pkg.name}) [${sourceLabel}]${discountNote(listPrice, finalPrice, discount)}`;
+    const { data: pay, error: payErr } = await admin.rpc("streak_coin_pay", { p_balance_id: balanceRow.id, p_amount: payFromMain, p_ref: requestId ?? null, p_description: description });
+    if (payErr) {
+      console.error("purchase-streak-coins pay", payErr.message);
+      return Response.json({ error: String(payErr.message || "").includes("REQUEST_CONFLICT") ? "Permintaan ini sudah dipakai untuk transaksi lain." : "Gagal memotong saldo. Saldo kamu tidak berubah." }, { status: 500, headers: corsHeaders });
+    }
+    if (!pay?.ok) {
       return Response.json({ error: "Saldo Utama tidak cukup. Saldo IN tidak bisa dipakai untuk Koin Streak." }, { status: 400, headers: corsHeaders });
     }
-    payFromMain = finalPrice;
-    sourceLabel = "Saldo Utama";
-
-    // Deduct
-    if (payFromGame > 0 && gameBal) {
-      await admin.from("game_balance").update({ amount: gameAmount - payFromGame, total_spent: (gameBal.total_spent || 0) + payFromGame }).eq("id", gameBal.id);
-      await admin.from("game_balance_transactions").insert({ visitor_id: visitorId, type: "spend", amount: -payFromGame, description: `Beli ${pkg.coins} Koin Streak` });
+    const newBalance = Number(pay.balance);
+    if (pay.duplicate) {
+      return Response.json({ success: true, duplicate: true, coins_added: pkg.coins, balance_remaining: newBalance, game_balance_remaining: gameAmount,
+        paid_from_game: 0, paid_from_main: Number(pay.paid), source_label: sourceLabel, package_name: pkg.name }, { headers: corsHeaders });
     }
-    if (payFromMain > 0 && balanceRow) {
-      const { error: balErr } = await admin.from("user_balances").update({ balance: mainAmount - payFromMain }).eq("id", balanceRow.id);
-      if (balErr) {
-        return Response.json({ error: "Gagal memotong saldo" }, { status: 500, headers: corsHeaders });
-      }
-    }
-    const newBalance = mainAmount - payFromMain;
+    const refund = async () => {
+      if (payFromMain <= 0) return;
+      await admin.rpc("consume_main_balance_only", { p_balance_id: balanceRow.id, p_amount: -payFromMain });
+      await admin.from("balance_transactions").insert({ visitor_id: visitorId, type: "refund", amount: payFromMain, description: `Refund: Koin Streak (${pkg.name}) gagal ditambahkan` });
+    };
 
     // Add coins to daily_streaks
     const { data: streak } = await admin
@@ -119,10 +124,8 @@ Deno.serve(async (req) => {
         .update({ streak_coins: newCoins })
         .eq("id", streak.id);
       if (updErr) {
-        // Rollback
-        if (payFromMain > 0 && balanceRow) await admin.from("user_balances").update({ balance: mainAmount }).eq("id", balanceRow.id);
-        if (payFromGame > 0 && gameBal) await admin.from("game_balance").update({ amount: gameAmount }).eq("id", gameBal.id);
-        return Response.json({ error: "Gagal menambah koin streak" }, { status: 500, headers: corsHeaders });
+        await refund();
+        return Response.json({ error: "Gagal menambah koin streak. Saldo dikembalikan." }, { status: 500, headers: corsHeaders });
       }
     } else {
       const today = new Date(Date.now() + 7 * 3600 * 1000).toISOString().split("T")[0];
@@ -135,21 +138,12 @@ Deno.serve(async (req) => {
         streak_coins: pkg.coins,
       });
       if (insErr) {
-        if (payFromMain > 0 && balanceRow) await admin.from("user_balances").update({ balance: mainAmount }).eq("id", balanceRow.id);
-        if (payFromGame > 0 && gameBal) await admin.from("game_balance").update({ amount: gameAmount }).eq("id", gameBal.id);
-        return Response.json({ error: "Gagal membuat data streak" }, { status: 500, headers: corsHeaders });
+        await refund();
+        return Response.json({ error: "Gagal membuat data streak. Saldo dikembalikan." }, { status: 500, headers: corsHeaders });
       }
     }
 
-    // Record transaction (main balance only)
-    if (payFromMain > 0) {
-      await admin.from("balance_transactions").insert({
-        visitor_id: visitorId,
-        type: "purchase",
-        amount: payFromMain,
-        description: `Beli ${pkg.coins.toLocaleString("id-ID")} Koin Streak (${pkg.name}) [${sourceLabel}]`,
-      });
-    }
+    await logDiscount(admin, { visitorId, balanceId: balanceRow.id, kind: "coins", item: `${pkg.coins.toLocaleString("id-ID")} Koin Streak (${pkg.name})`, listPrice, paid: finalPrice, info: discount });
 
     return Response.json({
       success: true,
@@ -160,6 +154,7 @@ Deno.serve(async (req) => {
       paid_from_main: payFromMain,
       source_label: sourceLabel,
       package_name: pkg.name,
+      list_price: listPrice, price_paid: finalPrice, discount_pct: discount.pct, discount_source: discount.source, discount_tier: discount.tier,
     }, { headers: corsHeaders });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Terjadi kesalahan";

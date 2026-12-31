@@ -1,7 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { verifyAccountPin, accountHasPin } from "../_shared/pin.ts";
 import { normalizePaymentSource, clampGemQuantity, computeGemOrder } from "../_shared/gem-order.ts";
-import { getEventDiscountPct, eventCapFor } from "../_shared/event-discount.ts";
+import { getDiscountInfo, eventCapFor } from "../_shared/event-discount.ts";
+import { discountNote, logDiscount } from "../_shared/discount-log.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -18,7 +19,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { visitorId, packageId, quantity: qRaw, pin, paymentSource: pSrcRaw } = await req.json();
+    const { visitorId, packageId, quantity: qRaw, pin, paymentSource: pSrcRaw, requestId: refRaw } = await req.json();
+    // Nomor permintaan dari layar: permintaan yang sama tidak dipotong dua kali.
+    const requestId = typeof refRaw === "string" && refRaw.length >= 8 && refRaw.length <= 80 ? refRaw : null;
     if (!visitorId || !packageId) {
       return Response.json({ error: "visitorId & packageId wajib" }, { status: 400, headers: corsHeaders });
     }
@@ -66,12 +69,14 @@ Deno.serve(async (req) => {
     const pinErr = await verifyAccountPin(admin, visitorId, pin);
     if (pinErr) return Response.json({ error: pinErr }, { status: 401, headers: corsHeaders });
 
-    const eventPct = await getEventDiscountPct(admin, visitorId, "gems"); // event atau diskon top-up Membership, yang terbesar
+    const discount = await getDiscountInfo(admin, visitorId, "gems"); // event atau diskon top-up Membership, yang terbesar
+    const eventPct = discount.pct;
     const order = computeGemOrder(pkg as any, quantity, eventPct, eventCapFor(eventPct));
     if (!order.ok) {
       return Response.json({ error: order.error }, { status: 400, headers: corsHeaders });
     }
     const { totalPrice, totalGems, totalStreakCoins, totalGameCredits } = order;
+    const listTotal = order.listUnitPrice * quantity;
     const qtyLabelPay = quantity > 1 ? ` x${quantity}` : "";
 
     // Pembayaran + Gem atomik di database (Auto = Saldo IN dulu, sisanya Saldo Utama)
@@ -82,7 +87,8 @@ Deno.serve(async (req) => {
       p_total: totalPrice,
       p_gems: totalGems,
       p_package_id: pkg.id,
-      p_description: `Beli ${pkg.name}${qtyLabelPay}: +${totalGems} 💎 (Rp${totalPrice.toLocaleString("id-ID")})`,
+      p_description: `Beli ${pkg.name}${qtyLabelPay}: +${totalGems} 💎 (Rp${totalPrice.toLocaleString("id-ID")})${discountNote(listTotal, totalPrice, discount)}`,
+      p_ref: requestId,
     });
     if (payErr) {
       console.error("gem_purchase_pay", payErr);
@@ -95,6 +101,13 @@ Deno.serve(async (req) => {
     const sourceLabel = String(p.source_label);
     const newBalance = Number(p.new_balance);
     const newGameBalance = Number(p.game_balance_remaining);
+    if (p.duplicate) {
+      // Sudah diproses sebelumnya: tidak ada potongan, Gems atau bonus tambahan.
+      return Response.json({ success: true, duplicate: true, gems_added: totalGems, streak_coins_added: totalStreakCoins, game_credits_added: totalGameCredits, quantity,
+        new_balance: newBalance, game_balance_remaining: newGameBalance, paid_from_game: payFromGame, paid_from_main: payFromMain, source_label: sourceLabel,
+        list_price: listTotal, price_paid: payFromGame + payFromMain, discount_pct: discount.pct, discount_source: discount.source, discount_tier: discount.tier }, { headers: corsHeaders });
+    }
+    await logDiscount(admin, { visitorId, balanceId: balLogin.user_balance_id, kind: "gems", item: `${pkg.name}${qtyLabelPay}`, listPrice: listTotal, paid: totalPrice, info: discount });
 
     // Bonus Streak Coins
     if (totalStreakCoins > 0) {
@@ -156,6 +169,7 @@ Deno.serve(async (req) => {
       paid_from_game: payFromGame,
       paid_from_main: payFromMain,
       source_label: sourceLabel,
+      list_price: listTotal, price_paid: totalPrice, discount_pct: discount.pct, discount_source: discount.source, discount_tier: discount.tier,
     }, { headers: corsHeaders });
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "Error" }, { status: 500, headers: corsHeaders });

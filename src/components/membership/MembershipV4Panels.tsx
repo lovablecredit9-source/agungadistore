@@ -3,6 +3,7 @@ import { Copy, Flame, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import PremiumBadge from "@/components/PremiumBadge";
 import { STORE_NAMES, type MembershipConfig, type MembershipState, type StoreTier } from "@/hooks/useStoreMembership";
+import { TIER_LOOK } from "@/lib/memberTier";
 import { benefitCategories, exclusiveHistory, perkLeft, PRIORITY_LABEL, TIERS, type HistoryKind } from "./memberV4";
 
 const icons: Record<StoreTier, string> = { premium: "👑", plus: "💎", plusplus: "🔱" };
@@ -13,8 +14,8 @@ const rp = (n: number) => "Rp" + Number(n || 0).toLocaleString("id-ID");
 /** Nama akun dengan tampilan sesuai tier. Efek hanya hiasan; username login tidak berubah. */
 export function MemberName({ name, tier, effect = true, className = "" }: { name: string; tier: StoreTier | "none"; effect?: boolean; className?: string }) {
   if (tier === "none" || !effect) return <span className={className}>{name}</span>;
-  const style = tier === "plusplus" ? "member-fire bg-gradient-to-r from-amber-300 via-orange-400 to-rose-400" : tier === "plus" ? "bg-gradient-to-r from-cyan-400 via-violet-400 to-fuchsia-400" : "bg-gradient-to-r from-violet-400 to-blue-400";
-  return <span className={`bg-clip-text font-black text-transparent ${style} ${className}`}>{name}{tier === "plusplus" && <Flame aria-hidden className="ml-0.5 inline h-3.5 w-3.5 text-orange-400" />}</span>;
+  const fx = tier === "plusplus" ? "member-fire-green" : tier === "plus" ? "member-text-glow-red" : "";
+  return <span data-member-name={tier} className={`inline-flex min-w-0 items-center font-black ${fx} ${className}`}><span className={`min-w-0 truncate bg-clip-text text-transparent ${TIER_LOOK[tier].name}`}>{name}</span>{tier === "plusplus" && <Flame aria-hidden className="ml-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />}</span>;
 }
 
 /** Perbandingan tiga tier per kategori (dari pengaturan server). */
@@ -59,7 +60,7 @@ export function MyMemberPanel({ tier, config, state, username, onEffect, effectB
     ...(config.m_protectors > 0 ? [["Streak Protector dimiliki", `${v4.streak?.protectors ?? 0}`] as [string, string]] : []),
     ...(config.m_anon_days > 0 ? [["Anon Chat Premium aktif sampai", wib(v4.anon_until)] as [string, string]] : []),
     ...(config.firepass_access ? [["Fire Pass", lastFp ? `${lastFp.summary.replace(/^Fire Pass [^:]+: /, "")} · ${wib(lastFp.created_at)}` : "Aktif saat kamu membuka Fire Pass"] as [string, string]] : []),
-    ...(v4.deposit_bonus ? [["Bonus deposit bulan ini", `${rp(v4.deposit_bonus.used_month)} dari maks. ${rp(v4.deposit_bonus.max_month)} (${v4.deposit_bonus.pct}%)`] as [string, string]] : []),
+    ...(v4.deposit_bonus ? [["Bonus deposit bulan ini", `${rp(v4.deposit_bonus.used_month)} diterima · ${v4.deposit_bonus.pct}% per deposit${v4.deposit_bonus.max_month > 0 ? ` · maks. ${rp(v4.deposit_bonus.max_month)}/bulan` : " · tanpa batas"}`] as [string, string]] : []),
     ["Layanan bantuan", PRIORITY_LABEL[tier]],
   ];
   return (
@@ -102,7 +103,7 @@ export function StorageBonusPanel({ state }: { state: MembershipState | undefine
   );
 }
 
-const FILTERS: ("Semua" | HistoryKind)[] = ["Semua", "Pembelian", "Voucher", "Bonus harian", "Bonus bulanan", "Fire Pass", "Bonus deposit", "Pemakaian", "Event", "Klaim"];
+const FILTERS: ("Semua" | HistoryKind)[] = ["Semua", "Pembelian", "Diskon", "Voucher", "Bonus harian", "Bonus bulanan", "Fire Pass", "Bonus deposit", "Pemakaian", "Event", "Klaim"];
 /** Membership → Riwayat Eksklusif (data server). */
 export function ExclusiveHistory({ state }: { state: MembershipState | undefined }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("Semua");

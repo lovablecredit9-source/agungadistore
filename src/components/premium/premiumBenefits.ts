@@ -59,7 +59,7 @@ export function buildBenefits(cfg: PremiumBenefitConfig, isPremium: boolean, isL
   const st = (enabled: boolean): BenefitStatus => (!enabled ? "soon" : isLocked ? "locked" : isPremium ? "active" : "membership");
   return [
     { key: "voucher", icon: "🎁", name: `Voucher ${rp(cfg.voucher_amount)}/hari`, desc: "1 voucher belanja setiap hari (reset 00:00 WIB, berlaku 24 jam).", status: st(cfg.voucher_enabled && cfg.voucher_amount > 0) },
-    { key: "chat", icon: "💬", name: "Chat Prioritas", desc: "Tiket kamu diberi label 👑 MEMBERSHIP PRIORITY dan naik ke antrean atas admin.", status: st(cfg.chat_priority) },
+    { key: "chat", icon: "💬", name: "Chat Prioritas", desc: "Tiket kamu diberi label 🟠 MEMBERSHIP PRIORITY dan naik ke antrean atas admin.", status: st(cfg.chat_priority) },
     { key: "look", icon: "✨", name: "Tampilan Premium", desc: "Kartu, glow, dan indikator premium di akun kamu.", status: st(true) },
     { key: "badge", icon: "👑", name: "Badge Membership", desc: "Badge 👑 MEMBERSHIP di profil dan toko.", status: st(true) },
     { key: "discount", icon: "💰", name: `Member Price -${cfg.member_discount_pct}%`, desc: "Harga khusus member untuk produk toko admin (tidak digabung dengan Flash Sale).", status: st(cfg.member_discount_enabled && cfg.member_discount_pct > 0) },

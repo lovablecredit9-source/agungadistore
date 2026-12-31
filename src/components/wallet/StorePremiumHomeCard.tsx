@@ -1,7 +1,14 @@
-import { Crown, ChevronRight, Lock, Gem } from "lucide-react";
+import { Crown, ChevronRight, Flame, Lock, Gem } from "lucide-react";
 import { motion } from "framer-motion";
 import type { PremiumInfo } from "@/hooks/useStorePremium";
 import { formatWib, gemMembershipActive, remainingParts, storePremiumHomeState, type GemSub } from "./membershipHomeState";
+
+/** Warna kartu aktif per tier: Membership oranye, Membership+ merah, Membership++ hijau berapi. */
+const ACTIVE_LOOK = {
+  premium: { frame: "bg-gradient-to-br from-orange-300 via-orange-500 to-amber-400 shadow-[0_10px_30px_-12px_rgba(249,115,22,0.55)]", body: "bg-gradient-to-br from-orange-950/95 via-stone-950/95 to-orange-900/90", orb: "bg-orange-400/25", icon: "bg-gradient-to-br from-amber-200 via-orange-400 to-orange-600 text-orange-950", accent: "text-orange-300", pill: "bg-orange-400 text-orange-950" },
+  plus: { frame: "bg-gradient-to-br from-rose-300 via-red-500 to-red-700 shadow-[0_10px_30px_-10px_rgba(239,68,68,0.7)]", body: "bg-gradient-to-br from-red-950/95 via-stone-950/95 to-rose-900/90", orb: "bg-red-500/30", icon: "bg-gradient-to-br from-rose-200 via-red-500 to-red-700 text-white", accent: "text-red-300", pill: "bg-red-500 text-white" },
+  plusplus: { frame: "bg-gradient-to-br from-lime-300 via-emerald-500 to-green-700 shadow-[0_10px_30px_-10px_rgba(34,197,94,0.7)]", body: "bg-gradient-to-br from-emerald-950/95 via-stone-950/95 to-green-900/90", orb: "bg-emerald-400/30", icon: "bg-gradient-to-br from-lime-200 via-emerald-400 to-green-600 text-emerald-950", accent: "text-emerald-300", pill: "bg-emerald-400 text-emerald-950" },
+} as const;
 
 interface PremiumProps {
   premium: Pick<PremiumInfo, "isPremium" | "isLocked" | "expiresAt" | "planName" | "daysLeft" | "lockedUntil" | "tier">;
@@ -51,43 +58,46 @@ export function StorePremiumHomeCard({ premium, activeBenefitCount, onOpen, now 
     );
   }
 
+  const tierKey = premium.tier === "plusplus" ? "plusplus" : premium.tier === "plus" ? "plus" : "premium";
+  const L = ACTIVE_LOOK[tierKey];
+  const Icon = tierKey === "plusplus" ? Flame : tierKey === "plus" ? Gem : Crown;
   return (
     <motion.button
       type="button" onClick={onOpen} data-testid="store-premium-card" data-state={state}
       initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} whileTap={{ scale: 0.98 }}
-      className="relative block w-full min-w-0 overflow-hidden rounded-2xl p-[1.5px] text-left bg-gradient-to-br from-amber-200 via-amber-500 to-yellow-300 shadow-[0_10px_30px_-12px_rgba(245,158,11,0.55)]"
+      data-tier={tierKey} className={`relative block w-full min-w-0 overflow-hidden rounded-2xl p-[1.5px] text-left ${L.frame} ${tierKey === "plusplus" ? "member-fire-green" : ""}`}
       aria-label={`${title} ${premium.planName ?? ""} aktif, buka detail`}
     >
-      <div className="relative overflow-hidden rounded-[15px] bg-gradient-to-br from-amber-950/95 via-stone-950/95 to-amber-900/90 p-3.5 backdrop-blur-xl">
-        <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-amber-400/25 blur-3xl" />
+      <div className={`relative overflow-hidden rounded-[15px] ${L.body} p-3.5 backdrop-blur-xl`}>
+        <div className={`pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full ${L.orb} blur-3xl`} />
         <div className="pointer-events-none absolute -bottom-12 left-6 h-24 w-24 rounded-full bg-yellow-300/10 blur-2xl" />
         <div className="relative flex items-start gap-3">
-          <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-yellow-200 via-amber-400 to-orange-600 text-amber-950 shadow-lg">
-            <Crown className="h-6 w-6" strokeWidth={2.4} />
+          <span className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-xl ${L.icon} shadow-lg`}>
+            <Icon className="h-6 w-6" strokeWidth={2.4} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300">{title}</span>
-              <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black ${state === "ending" ? "bg-orange-500 text-orange-50" : "bg-amber-300 text-amber-950"}`}>
+              <span className={`truncate text-[10px] font-extrabold uppercase tracking-[0.16em] ${L.accent}`}>{title}</span>
+              <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black ${state === "ending" ? "bg-orange-500 text-orange-50" : L.pill}`}>
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                 {state === "ending" ? "SEGERA BERAKHIR" : "AKTIF"}
               </span>
             </div>
-            <p className="mt-0.5 truncate text-[15px] font-black text-amber-50">{premium.planName ?? "Membership"}</p>
+            <p className="mt-0.5 truncate text-[15px] font-black text-white">{premium.planName ?? "Membership"}</p>
           </div>
         </div>
         <div className="relative mt-3 grid grid-cols-2 gap-2">
-          <div className="min-w-0 rounded-xl border border-amber-300/15 bg-black/20 px-2.5 py-2">
-            <p className="text-[9px] font-bold uppercase tracking-wider text-amber-200/70">Sisa</p>
-            <p className="truncate text-sm font-black text-amber-50">{premium.daysLeft} hari</p>
-            <p className="truncate text-[10px] text-amber-100/60">{left.days}h {left.hours}j {left.minutes}m</p>
+          <div className="min-w-0 rounded-xl border border-white/15 bg-black/20 px-2.5 py-2">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-white/70">Sisa</p>
+            <p className="truncate text-sm font-black text-white">{premium.daysLeft} hari</p>
+            <p className="truncate text-[10px] text-white/60">{left.days}h {left.hours}j {left.minutes}m</p>
           </div>
-          <div className="min-w-0 rounded-xl border border-amber-300/15 bg-black/20 px-2.5 py-2">
-            <p className="text-[9px] font-bold uppercase tracking-wider text-amber-200/70">Aktif sampai</p>
-            <p className="text-[11px] font-bold leading-tight text-amber-50">{until}</p>
+          <div className="min-w-0 rounded-xl border border-white/15 bg-black/20 px-2.5 py-2">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-white/70">Aktif sampai</p>
+            <p className="text-[11px] font-bold leading-tight text-white">{until}</p>
           </div>
         </div>
-        <div className="relative mt-2.5 flex items-center justify-between gap-2 text-[11px] font-bold text-amber-200">
+        <div className={`relative mt-2.5 flex items-center justify-between gap-2 text-[11px] font-bold ${L.accent}`}>
           <span className="truncate">{activeBenefitCount && activeBenefitCount > 0 ? `${activeBenefitCount} benefit aktif` : "Membership aktif"}</span>
           <span className="inline-flex shrink-0 items-center gap-0.5">Lihat Membership <ChevronRight className="h-3.5 w-3.5" /></span>
         </div>

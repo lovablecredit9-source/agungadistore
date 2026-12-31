@@ -50,3 +50,16 @@ export function purchaseDebitPart(total: number, quantity: number, index: number
   const unit = Math.floor(total / quantity);
   return -(index === 0 ? total - unit * (quantity - 1) : unit);
 }
+
+/** Tema aplikasi dan tier minimal yang membukanya (0 = gratis untuk semua). Cermin klien: src/lib/themeAccess.ts. */
+export const THEME_MIN_RANK: Record<string, number> = { light: 0, dark: 0, system: 0, gold: 1, silver: 1, diamond: 2, purple: 2, platinum: 3, custom: 3 };
+export const themeAllowed = (theme: string, tier: string | null | undefined): boolean => theme in THEME_MIN_RANK && membershipTierRank(tier) >= THEME_MIN_RANK[theme];
+
+export type TierChange = "new" | "renew" | "upgrade" | "downgrade";
+/** Cermin `_store_membership_change` di database: jenis pembelian dari tier yang sedang aktif. */
+export function tierChangeKind(activeTiers: string[], target: Tier): TierChange {
+  if (activeTiers.includes(target)) return "renew";
+  const others = activeTiers.filter((t) => t !== target);
+  if (!others.length) return "new";
+  return membershipTierRank(target) > Math.max(...others.map(membershipTierRank)) ? "upgrade" : "downgrade";
+}

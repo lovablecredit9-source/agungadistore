@@ -1,0 +1,1 @@
+- Support tickets and admin product chats are listed by the logged-in account id (`chatOwnerId`, rules in `src/lib/chatOwner.ts`), never by one per-device list. Why: account A's conversations appeared for account B on the same phone.

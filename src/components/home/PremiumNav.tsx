@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Home, ShoppingBag, Gift, Headset, User, Clock, Wallet, Crown, Gem, Flame, HelpCircle, ChevronDown, ChevronRight,
-  Settings, Search, X, Music2, Bell, Heart, ArrowUpCircle, MoreHorizontal, Plus, Sun, Moon, Smartphone, Info, LayoutGrid, type LucideIcon,
-} from "lucide-react";
+  Settings, Search, X, Music2, Bell, Heart, ArrowUpCircle, MoreHorizontal, Plus, Sun, Moon, Smartphone, Info, LayoutGrid, type LucideIcon, Lock } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import AccountAvatar from "@/components/AccountAvatar";
+import { TIER_NAME } from "@/lib/memberTier";
 import { supabase } from "@/integrations/supabase/client";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -93,9 +93,14 @@ function Row({ it, active, onSelect, badge }: { it: NavItem; active: boolean; on
   );
 }
 
+const MEMBER_THEMES = [["gold", "Emas", "bg-amber-400"], ["silver", "Silver", "bg-slate-300"], ["diamond", "Diamond", "bg-cyan-300"], ["purple", "Ungu", "bg-purple-500"], ["platinum", "Platinum", "bg-zinc-200"]] as const;
+
 function SettingsRow() {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, lockedFor } = useTheme();
   const [open, setOpen] = useState(false);
+  /** Nama tier yang dibutuhkan untuk warna yang baru saja ditekan (terkunci). */
+  const [lockNote, setLockNote] = useState<string | null>(null);
+  const openMembership = () => { window.dispatchEvent(new Event("close-premium-drawer")); window.dispatchEvent(new CustomEvent("open-store-profile", { detail: { tab: "premium" } })); };
   const opts = [["light", "Terang", Sun], ["dark", "Gelap", Moon], ["system", "Perangkat", Smartphone]] as const;
   return (
     <div>
@@ -114,6 +119,16 @@ function SettingsRow() {
               </button>
             ))}
           </div>
+          <p className="text-[11px] text-muted-foreground">Warna tema · khusus Membership</p>
+          <div className="grid grid-cols-5 gap-1" data-testid="member-themes">
+            {MEMBER_THEMES.map(([k, l, dot]) => { const need = lockedFor(k); return (
+              <button key={k} onClick={() => setLockNote(setTheme(k) ? null : TIER_NAME[need ?? "premium"])} aria-label={`Tema ${l}${need ? ", terkunci" : ""}`} data-locked={!!need} className={cn("relative flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[10px]", theme === k ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted")}>
+                <span className={cn("h-4 w-4 rounded-full border border-border", dot, need && "opacity-50")} />{l}
+                {need && <Lock className="absolute right-1 top-1 h-3 w-3" aria-hidden />}
+              </button>
+            ); })}
+          </div>
+          {lockNote && <p role="status" data-testid="theme-lock-note" className="rounded-lg bg-muted px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">🔒 Warna ini khusus {lockNote} ke atas. <button type="button" onClick={openMembership} className="font-bold text-primary underline">Lihat Membership</button></p>}
           <button onClick={() => window.dispatchEvent(new Event("open-global-menu"))} className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-[11px] text-muted-foreground hover:text-foreground">
             <Info className="h-3.5 w-3.5" /> Syarat, Privasi & Tentang
           </button>
@@ -335,6 +350,11 @@ export function PremiumMobileDrawer({ open, onOpenChange, user, active, onSelect
       .then(({ data }) => setMember((data as { plan_name?: string } | null)?.plan_name ?? null));
   }, [open, user]);
   const pick: Select = (it) => { onOpenChange(false); onSelect(it); };
+  useEffect(() => {
+    const close = () => onOpenChange(false);
+    window.addEventListener("close-premium-drawer", close);
+    return () => window.removeEventListener("close-premium-drawer", close);
+  }, [onOpenChange]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="flex w-[86vw] max-w-[340px] flex-col gap-0 p-0 [&>button]:hidden">

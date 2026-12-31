@@ -1,11 +1,21 @@
 # Seller Center roadmap
+## Membership V5 (31 Des 2026)
+- [x] Checkout baru (durasi, jumlah −/+, voucher opsional, BELI SEKARANG, ringkasan, PIN); harga dan masa aktif dari server. Diuji di layar ponsel dan ke server dengan akun uji.
+- [x] Diskon top-up Gems dan Koin Streak 25%/50% tampil di daftar paket dan modal, dipotong server, dicatat (harga awal, tier, persen, potongan, dibayar); bot Telegram ikut memakai diskon tier. Permintaan ganda tidak memotong dua kali.
+- [x] Bonus deposit 10/10/30/50% tanpa batas; diuji Rp200.000, Rp500.000, Rp1.000.000 (simulasi dibatalkan), persetujuan kedua ditolak, deposit ditolak tanpa bonus.
+- [x] Upgrade/downgrade dengan peringatan + persetujuan; tier lama dihentikan hanya setelah pembayaran berhasil; perpanjangan menambah durasi; gift tidak menghentikan tier penerima.
+- [x] Hak membership terbaca tanpa login ulang (tier dari akun saldo); pesan kesalahan asli + Coba lagi.
+- [x] Warna tier oranye/merah/hijau berapi di kartu, Beranda, Saldo, profil; label prioritas berwarna; tema khusus member dengan gembok dan tersimpan di akun; tiket dan chat admin per akun.
+- [ ] Menunggu jawaban owner: nasib sisa masa aktif saat ganti tier (sementara: hangus setelah bayar) dan warna tema mana yang dikunci (sementara: semua selain Terang/Gelap/Perangkat).
+- [ ] Belum diuji di layar: panel admin (label prioritas dan chat produk), chat produk setelah ganti akun, bot Telegram dengan diskon tier, menu tema di desktop, tombol Aktifkan/Nonaktifkan Efek (diuji ke server saja).
+- [ ] Belum dikerjakan: tema chat premium khusus member, diskon tier di jawaban AI toko, bonus 10% top-up manual admin tetap 10% untuk semua tier, satu akun lama (Adimuy) yang ID-nya sama dengan ID perangkat sehingga halaman yang mengirim ID perangkat tidak mengenali akun yang sedang login.
 ## Voucher di semua pembelian (31 Des 2026)
 - [x] Membership: voucher milik akun diterima, alasan penolakan jelas, bisa lanjut tanpa voucher; harga "Periksa harga" = harga yang dipotong (termasuk saat event). Diuji ke server dan di layar ponsel dengan akun uji.
 - [x] Produk toko dan Sewa Bot: kode yang ditolak atau belum diterapkan tidak lagi ikut dibayar; alasan penolakan dari server ditampilkan.
 - [x] Sudah benar dan diuji ke server: Kredit Game, Paket Streak, Storage Musik, Bundel, Gems, Koin Streak, Streak Freeze, Membership Streak, Confess (harga).
 - [ ] Checkout toko penjual: kode yang diketik tetap diperiksa saat bayar (kode penjual bisa bersifat pribadi); bila ditolak pembeli harus menghapus kodenya sendiri.
 - [ ] Belum diuji bayar sampai selesai: produk toko (semua stok 0), Server Luck, Fire Pass, Lucky Draw, Anon Chat Premium, Power Pack, Bot WA, slot WA, Lucky Royale dengan voucher.
-- [ ] Menunggu jawaban owner: jenis voucher yang boleh untuk Membership (sementara: voucher milik akun sendiri).
+- [x] Voucher untuk Membership: voucher milik akun sendiri (owner tidak mengubah pilihan ini).
 ## Membership V4 + New Year Sale 2027 (31 Des 2026)
 - [x] Harga Membership 30/90/180 hari; bonus harian & bulanan otomatis dengan catatan anti-ganda; Fire Pass, Anon Chat, Storage 5/20 GB, tiket Lucky Draw, kupon Server Luck x8, Streak Protector, Skip Quest mingguan; bonus deposit 30/50% dengan batas; diskon top-up 25/50%; efek nama; Riwayat Eksklusif; Bonus Storage.
 - [x] Event 3 hari WIB 99/50/20% dengan batas potongan admin; voucher Rp2.000, Storage 20 GB, Membership+ gratis 10 akun pertama; halaman Event; pantauan admin. Diuji dengan akun uji (uji dibatalkan, tanpa data tersisa).

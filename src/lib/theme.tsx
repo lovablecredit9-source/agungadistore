@@ -1,10 +1,22 @@
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from "react";
+import { themeAllowed, themeRequiredTier, type MemberTier, type PaidTier } from "@/lib/memberTier";
+
+/** Akun yang sedang login: tier dari server, dan cara menyimpan pilihan tema ke akun. */
+export interface ThemeAccount { tier: MemberTier; /** true bila tier sudah benar-benar terbaca dari server. */ known: boolean; save?: (theme: Theme) => void }
+/** Panel admin memakai tema apa pun; kunci tema hanya berlaku di halaman toko. */
+const isAdminPage = () => typeof window !== "undefined" && (window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/"));
 
 export type Theme = "light" | "dark" | "gold" | "diamond" | "silver" | "platinum" | "purple" | "custom" | "system";
 
 interface ThemeContextType {
   theme: Theme;
-  setTheme: (t: Theme) => void;
+  /** false bila tema itu khusus tier Membership yang belum dimiliki (tema tidak berubah). */
+  setTheme: (t: Theme) => boolean;
+  /** Tier yang dibutuhkan untuk tema ini, atau null bila sudah terbuka untuk akun sekarang. */
+  lockedFor: (t: Theme) => PaidTier | null;
+  setAccount: (a: ThemeAccount | null) => void;
+  /** Terapkan tema yang tersimpan di akun (tanpa menyimpannya lagi). */
+  applyAccountTheme: (t: string | null | undefined) => void;
   resolvedTheme: "light" | "dark" | "gold" | "diamond" | "silver" | "platinum" | "purple" | "custom";
   customBgUrl: string;
   setCustomBgUrl: (url: string) => void;
@@ -12,7 +24,10 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType>({
   theme: "light",
-  setTheme: () => {},
+  setTheme: () => true,
+  lockedFor: () => null,
+  setAccount: () => {},
+  applyAccountTheme: () => {},
   resolvedTheme: "light",
   customBgUrl: "",
   setCustomBgUrl: () => {},
@@ -29,6 +44,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
   const [customBgUrl, setCustomBgUrlState] = useState<string>("");
   const [loaded, setLoaded] = useState(false);
+  const [account, setAccountState] = useState<ThemeAccount | null>(null);
+  const accountRef = useRef<ThemeAccount | null>(null);
 
   // Read saved preferences only in the browser (after hydration)
   useEffect(() => {
@@ -85,7 +102,33 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => mq.removeEventListener("change", handler);
   }, [theme]);
 
-  const setTheme = useCallback((t: Theme) => setThemeState(t), []);
+  const setAccount = useCallback((a: ThemeAccount | null) => { accountRef.current = a; setAccountState(a); }, []);
+  const lockedFor = useCallback((t: Theme): PaidTier | null => {
+    const a = accountRef.current;
+    if (isAdminPage() || !a?.known) return null; // tier belum diketahui: jangan mengunci berdasarkan dugaan
+    return themeRequiredTier(t, a.tier);
+  }, []);
+  const setTheme = useCallback((t: Theme) => {
+    const need = lockedFor(t);
+    if (need) {
+      window.dispatchEvent(new CustomEvent("theme-locked", { detail: { theme: t, required: need } }));
+      return false;
+    }
+    setThemeState(t);
+    if (!isAdminPage()) accountRef.current?.save?.(t);
+    return true;
+  }, [lockedFor]);
+  const applyAccountTheme = useCallback((t: string | null | undefined) => {
+    const a = accountRef.current;
+    if (!t || !VALID_THEMES.includes(t as Theme) || isAdminPage() || !a?.known || !themeAllowed(t, a.tier)) return;
+    setThemeState(t as Theme);
+  }, []);
+
+  // Membership berakhir atau akun berganti: tema khusus member kembali ke tema dasar. Hanya setelah tier benar-benar terbaca.
+  useEffect(() => {
+    if (!loaded || !account?.known || isAdminPage()) return;
+    if (!themeAllowed(theme, account.tier)) setThemeState("system");
+  }, [loaded, account, theme]);
   
   const setCustomBgUrl = useCallback((url: string) => {
     setCustomBgUrlState(url);
@@ -93,7 +136,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, resolvedTheme, customBgUrl, setCustomBgUrl }}>
+    <ThemeContext.Provider value={{ theme, setTheme, lockedFor, setAccount, applyAccountTheme, resolvedTheme, customBgUrl, setCustomBgUrl }}>
       {children}
     </ThemeContext.Provider>
   );

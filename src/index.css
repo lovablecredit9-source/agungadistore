@@ -1863,3 +1863,12 @@ html:has(.admin-ui) #root { max-width: none !important; box-shadow: none !import
   .member-fire { animation: member-fire 2.4s ease-in-out infinite; }
   @media (prefers-reduced-motion: reduce) { .member-fire { animation: none; } }
 }
+
+/* Efek tier Membership (ringan: hanya filter/box-shadow, berhenti bila pengguna meminta gerak dikurangi). */
+@layer utilities {
+  @keyframes member-fire-green { 0%, 100% { filter: brightness(1) drop-shadow(0 0 2px rgba(34, 197, 94, 0.55)); } 50% { filter: brightness(1.2) drop-shadow(0 0 7px rgba(132, 204, 22, 0.95)); } }
+  .member-fire-green { animation: member-fire-green 2.2s ease-in-out infinite; }
+  .member-glow-red { box-shadow: 0 0 10px rgba(239, 68, 68, 0.55); }
+  .member-text-glow-red { filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.6)); }
+  @media (prefers-reduced-motion: reduce) { .member-fire-green { animation: none; filter: drop-shadow(0 0 3px rgba(34, 197, 94, 0.7)); } }
+}

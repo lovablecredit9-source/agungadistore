@@ -36,7 +36,7 @@ describe("Premium Toko home card", () => {
     expect(screen.getByText("30 hari")).toBeTruthy();
     expect(screen.getByText(formatWib(exp)!)).toBeTruthy();
     expect(screen.getByText("4 benefit aktif")).toBeTruthy();
-    expect(card.className).toMatch(/via-amber-500/);
+    expect(card.className).toMatch(/via-orange-500/); // Membership = oranye (V5)
   });
 
   it("CASE 3: expired → not AKTIF even if a stale state says premium", () => {

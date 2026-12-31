@@ -9218,6 +9218,77 @@ export type Database = {
         }
         Relationships: []
       }
+      purchase_discount_log: {
+        Row: {
+          created_at: string
+          cut: number
+          id: string
+          item: string | null
+          kind: string
+          list_price: number
+          paid: number
+          pct: number
+          source: string
+          tier: string | null
+          user_balance_id: string | null
+          visitor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          cut: number
+          id?: string
+          item?: string | null
+          kind: string
+          list_price: number
+          paid: number
+          pct: number
+          source: string
+          tier?: string | null
+          user_balance_id?: string | null
+          visitor_id: string
+        }
+        Update: {
+          created_at?: string
+          cut?: number
+          id?: string
+          item?: string | null
+          kind?: string
+          list_price?: number
+          paid?: number
+          pct?: number
+          source?: string
+          tier?: string | null
+          user_balance_id?: string | null
+          visitor_id?: string
+        }
+        Relationships: []
+      }
+      purchase_requests: {
+        Row: {
+          created_at: string
+          kind: string
+          ref: string
+          result: NonNullable<Json>
+          visitor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          kind: string
+          ref: string
+          result: NonNullable<Json>
+          visitor_id: string
+        }
+        Update: {
+          created_at?: string
+          kind?: string
+          ref?: string
+          result?: NonNullable<Json>
+          visitor_id?: string
+        }
+        Relationships: []
+      }
       quest_song_completions: {
         Row: {
           completion_date: string
@@ -11896,18 +11967,23 @@ export type Database = {
         Row: {
           buyer_balance_id: string | null
           created_at: string
+          discount_applied: number | null
           duration_days: number
+          ended_at: string | null
+          ended_reason: string | null
           expires_at: string
           gifted_by_balance_id: string | null
           gifted_by_name: string | null
           id: string
           is_active: boolean
+          list_price: number | null
           lock_reason: string | null
           locked_until: string | null
           plan_id: string | null
           plan_name: string
           price_paid: number
           purchase_ref: string | null
+          quantity: number
           recipient_username: string | null
           starts_at: string
           tier: string
@@ -11919,18 +11995,23 @@ export type Database = {
         Insert: {
           buyer_balance_id?: string | null
           created_at?: string
+          discount_applied?: number | null
           duration_days: number
+          ended_at?: string | null
+          ended_reason?: string | null
           expires_at: string
           gifted_by_balance_id?: string | null
           gifted_by_name?: string | null
           id?: string
           is_active?: boolean
+          list_price?: number | null
           lock_reason?: string | null
           locked_until?: string | null
           plan_id?: string | null
           plan_name: string
           price_paid: number
           purchase_ref?: string | null
+          quantity?: number
           recipient_username?: string | null
           starts_at?: string
           tier?: string
@@ -11941,18 +12022,23 @@ export type Database = {
         Update: {
           buyer_balance_id?: string | null
           created_at?: string
+          discount_applied?: number | null
           duration_days?: number
+          ended_at?: string | null
+          ended_reason?: string | null
           expires_at?: string
           gifted_by_balance_id?: string | null
           gifted_by_name?: string | null
           id?: string
           is_active?: boolean
+          list_price?: number | null
           lock_reason?: string | null
           locked_until?: string | null
           plan_id?: string | null
           plan_name?: string
           price_paid?: number
           purchase_ref?: string | null
+          quantity?: number
           recipient_username?: string | null
           starts_at?: string
           tier?: string
@@ -16626,6 +16712,7 @@ export type Database = {
           name_change_period: string | null
           password_hash: string | null
           phone: string
+          theme_pref: string | null
           totp_backup_codes: string[]
           totp_enabled: boolean
           totp_pending_secret: string | null
@@ -16651,6 +16738,7 @@ export type Database = {
           name_change_period?: string | null
           password_hash?: string | null
           phone?: string
+          theme_pref?: string | null
           totp_backup_codes?: string[]
           totp_enabled?: boolean
           totp_pending_secret?: string | null
@@ -16675,6 +16763,7 @@ export type Database = {
           name_change_period?: string | null
           password_hash?: string | null
           phone?: string
+          theme_pref?: string | null
           totp_backup_codes?: string[]
           totp_enabled?: boolean
           totp_pending_secret?: string | null
@@ -17996,18 +18085,23 @@ export type Database = {
         Returns: {
           buyer_balance_id: string | null
           created_at: string
+          discount_applied: number | null
           duration_days: number
+          ended_at: string | null
+          ended_reason: string | null
           expires_at: string
           gifted_by_balance_id: string | null
           gifted_by_name: string | null
           id: string
           is_active: boolean
+          list_price: number | null
           lock_reason: string | null
           locked_until: string | null
           plan_id: string | null
           plan_name: string
           price_paid: number
           purchase_ref: string | null
+          quantity: number
           recipient_username: string | null
           starts_at: string
           tier: string
@@ -18021,6 +18115,10 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      _store_membership_change: {
+        Args: { p_tier: string; p_ub: string }
+        Returns: Json
       }
       _store_membership_v4_defaults: { Args: { p_tier: string }; Returns: Json }
       _streak_active_until: { Args: { p_visitor_id: string }; Returns: string }
@@ -18530,6 +18628,7 @@ export type Database = {
           p_description: string
           p_gems: number
           p_package_id: string
+          p_ref?: string
           p_source: string
           p_total: number
           p_visitor_id: string
@@ -18762,6 +18861,10 @@ export type Database = {
           p_source: string
           p_visitor_id: string
         }
+        Returns: Json
+      }
+      purchase_discount_preview: {
+        Args: { p_kind?: string; p_visitor_id: string }
         Returns: Json
       }
       purchase_game_credits: {
@@ -19087,14 +19190,21 @@ export type Database = {
       }
       store_membership_grant: { Args: { p_ub: string }; Returns: Json }
       store_membership_price: {
-        Args: { p_buyer: string; p_plan: string; p_voucher?: string }
+        Args: {
+          p_buyer: string
+          p_plan: string
+          p_qty?: number
+          p_voucher?: string
+        }
         Returns: Json
       }
       store_membership_purchase: {
         Args: {
+          p_ack?: boolean
           p_buyer: string
           p_expected?: number
           p_plan: string
+          p_qty?: number
           p_recipient: string
           p_ref: string
           p_voucher?: string
@@ -19105,6 +19215,15 @@ export type Database = {
       store_membership_storage_mb: {
         Args: { p_visitor_id: string }
         Returns: number
+      }
+      streak_coin_pay: {
+        Args: {
+          p_amount: number
+          p_balance_id: string
+          p_description: string
+          p_ref: string
+        }
+        Returns: Json
       }
       streak_freeze_price: { Args: Record<PropertyKey, never>; Returns: number }
       streak_plan_quote: {

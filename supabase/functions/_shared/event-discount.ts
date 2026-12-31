@@ -31,22 +31,37 @@ export function applyEventDiscount(price: number, pct: number): { final: number;
 
 export type DiscountKind = "general" | "gems" | "coins";
 
+export interface DiscountInfo { pct: number; eventPct: number; memberPct: number; tier: string; /** Sumber persen yang dipakai. */ source: "member" | "event" | "none" }
+const clampPct = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? Math.min(99, Math.max(0, Math.round(n))) : 0; };
+
+/** Bentuk jawaban `event_discount_info` menjadi DiscountInfo (murni, diuji Vitest). Diskon kategori member menang hanya bila lebih besar dari event. */
+export function parseDiscountInfo(data: unknown): DiscountInfo {
+  if (data == null) return { pct: 0, eventPct: 0, memberPct: 0, tier: "none", source: "none" };
+  if (typeof data !== "object") { const p = clampPct(data); return { pct: p, eventPct: p, memberPct: 0, tier: "none", source: p > 0 ? "event" : "none" }; } // bentuk lama: hanya angka persen
+  const d = data as Record<string, unknown>;
+  const eventPct = clampPct(d.event_pct), memberPct = clampPct(d.member_pct), pct = clampPct(d.pct);
+  return { pct, eventPct, memberPct, tier: typeof d.tier === "string" ? d.tier : "none", source: pct <= 0 ? "none" : memberPct > eventPct ? "member" : "event" };
+}
+
 /**
- * Persen diskon yang berlaku untuk pembelian ini: diskon event, atau diskon tier Membership bila lebih besar
+ * Diskon yang berlaku untuk pembelian ini: diskon event, atau diskon tier Membership bila lebih besar
  * (tidak pernah ditumpuk). Tanpa visitorId hanya diskon event. Gagal dibaca → 0 (harga normal).
  */
-export async function getEventDiscountPct(admin: { rpc: (fn: string, args?: Record<string, unknown>) => any }, visitorId?: string | null, kind: DiscountKind = "general"): Promise<number> {
+export async function getDiscountInfo(admin: { rpc: (fn: string, args?: Record<string, unknown>) => any }, visitorId?: string | null, kind: DiscountKind = "general"): Promise<DiscountInfo> {
   try {
     const { data, error } = await admin.rpc("event_discount_info", { p_visitor_id: visitorId || "", p_kind: kind });
-    if (error || data == null) return 0;
-    const clamp = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? Math.min(99, Math.max(0, Math.round(n))) : 0; };
-    if (typeof data !== "object") return clamp(data); // bentuk lama: hanya angka persen
-    const ev = clamp(data.event_pct);
-    if (ev >= clamp(data.member_pct)) setEventCap(ev, data.max_cut == null ? null : Number(data.max_cut));
-    return clamp(data.pct);
+    if (error) return parseDiscountInfo(null);
+    const info = parseDiscountInfo(data);
+    if (data && typeof data === "object" && info.eventPct >= info.memberPct) setEventCap(info.eventPct, data.max_cut == null ? null : Number(data.max_cut));
+    return info;
   } catch (_) {
-    return 0;
+    return parseDiscountInfo(null);
   }
+}
+
+/** Persen saja (lihat getDiscountInfo). */
+export async function getEventDiscountPct(admin: { rpc: (fn: string, args?: Record<string, unknown>) => any }, visitorId?: string | null, kind: DiscountKind = "general"): Promise<number> {
+  return (await getDiscountInfo(admin, visitorId, kind)).pct;
 }
 
 export interface ActiveEvent { id: string; title: string; percent: number; ends_at: string }
