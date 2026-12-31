@@ -3,10 +3,13 @@ import { Gift, Loader2, Wallet, ShieldCheck, Clock, XCircle, Ban } from "lucide-
 import { supabase } from "@/integrations/supabase/client";
 import { formatRupiah } from "./depositLogic";
 
-export type BonusPreview = { amount?: number; bonus: number; total_saldo_in: number; bonus_percent: number; min_bonus_amount: number };
+export type BonusPreview = { amount?: number; bonus: number; total_saldo_in: number; bonus_percent: number; min_bonus_amount: number; member?: boolean; tier?: string; capped?: boolean };
+/** Siapa pemilik deposit: bonus Membership dihitung server per akun (atau per deposit yang sudah ada). */
+export type PreviewOwner = { visitorId?: string | null; depositId?: string | null };
 
-/** Preview pembagian dari server (`get_deposit_bonus_preview` = aturan yang sama dengan `admin_approve_deposit`). */
-export function useDepositPreview(amount: number, enabled = true) {
+/** Preview pembagian dari server (`get_member_deposit_preview` = aturan yang sama dengan `admin_approve_deposit`, termasuk bonus Membership). */
+export function useDepositPreview(amount: number, enabled = true, owner?: PreviewOwner) {
+  const visitorId = owner?.visitorId ?? null, depositId = owner?.depositId ?? null;
   const [preview, setPreview] = useState<BonusPreview | null>(null);
   const [loading, setLoading] = useState(false);
   useEffect(() => {
@@ -15,11 +18,13 @@ export function useDepositPreview(amount: number, enabled = true) {
     let cancelled = false;
     setLoading(true);
     const t = setTimeout(async () => {
-      const { data } = await supabase.rpc("get_deposit_bonus_preview" as never, { p_amount: amount } as never);
+      const { data } = visitorId || depositId
+        ? await supabase.rpc("get_member_deposit_preview", { p_amount: amount, p_visitor_id: visitorId ?? "", p_deposit_id: depositId ?? undefined })
+        : await supabase.rpc("get_deposit_bonus_preview" as never, { p_amount: amount } as never);
       if (!cancelled) { setPreview((data as BonusPreview) ?? null); setLoading(false); }
     }, 250);
     return () => { cancelled = true; clearTimeout(t); setLoading(false); };
-  }, [amount, enabled]);
+  }, [amount, enabled, visitorId, depositId]);
   return { preview, loading };
 }
 
@@ -59,9 +64,12 @@ export default function DepositSummary({ amount, preview, loading, status }: Pro
             <span className="text-sm font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">+{formatRupiah(amount)}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-2 text-xs text-foreground min-w-0"><span className="w-7 h-7 shrink-0 rounded-lg bg-cyan-500/15 flex items-center justify-center"><Gift className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" /></span><span className="truncate">Bonus Saldo IN{preview && preview.bonus > 0 ? ` (${preview.bonus_percent}%)` : ""}</span></span>
+            <span className="flex items-center gap-2 text-xs text-foreground min-w-0"><span className="w-7 h-7 shrink-0 rounded-lg bg-cyan-500/15 flex items-center justify-center"><Gift className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" /></span><span className="truncate">{preview?.member ? "Bonus Membership" : "Bonus Saldo IN"}{preview && preview.bonus > 0 ? ` (${preview.bonus_percent}%)` : ""}</span></span>
             <span className="text-sm font-extrabold tabular-nums text-cyan-600 dark:text-cyan-400">{preview ? `+${formatRupiah(bonus)}` : "—"}</span>
           </div>
+          {preview?.member && preview.capped && (
+            <p className="text-[10px] text-muted-foreground">Bonus Membership dibatasi kuota per deposit, harian dan bulanan.</p>
+          )}
           {preview && bonus === 0 && amount > 0 && (
             <p className="text-[10px] text-muted-foreground">Bonus Saldo IN berlaku untuk deposit minimal {formatRupiah(preview.min_bonus_amount)}.</p>
           )}

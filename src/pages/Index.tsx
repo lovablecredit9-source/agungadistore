@@ -7597,6 +7597,7 @@ const Index = () => {
       {/* Deposit Modal (premium UI, sistem deposit yang sama: create-deposit + approval admin) */}
       {showDepositModal && userBalance && !banned && (
         <PremiumDepositModal
+          visitorId={userBalance.visitor_id}
           ewallets={getEwallets()}
           qrisUrl={getSettingValue("qris_url")}
           hasPin={!!hasPin}

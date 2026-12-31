@@ -9,7 +9,7 @@ export default function AdminDepositReview({ depositId, amount, status }: { depo
   const [loading, setLoading] = useState(false);
   const [url, setUrl] = useState<string | null | undefined>(undefined);
   const [err, setErr] = useState<string | null>(null);
-  const { preview } = useDepositPreview(open ? amount : 0, open);
+  const { preview } = useDepositPreview(open ? amount : 0, open, { depositId });
 
   async function toggle() {
     const next = !open; setOpen(next);

@@ -116,7 +116,7 @@ export function DepositDetailModal({ deposit, formatPrice, onClose, onCancelled 
   const [cancelledAt, setCancelledAt] = useState("");
   const meta = depositStatusMeta(deposit.status);
   const amt = Number(deposit.amount) || 0;
-  const { preview } = useDepositPreview(amt);
+  const { preview } = useDepositPreview(amt, true, { depositId: deposit.id, visitorId: deposit.visitor_id });
 
   const doCancel = async () => {
     if (busy) return;

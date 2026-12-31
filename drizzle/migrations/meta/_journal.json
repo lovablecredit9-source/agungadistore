@@ -337,6 +337,20 @@
       "when": 1798697130686,
       "tag": "0047_membership_v4_benefits_and_new_year_event",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798698564001,
+      "tag": "0048_member_deposit_preview",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798698679364,
+      "tag": "0049_deposit_one_approval_rule",
+      "breakpoints": true
     }
   ]
 }

@@ -1475,19 +1475,11 @@ Deno.serve(async (req) => {
         const { data: fresh } = await supabase.from("deposits").select("*").eq("id", dep2.id).maybeSingle();
         if (r.already) { result = { deposit: fresh || dep2, new_status: r.status, already: true, user: usr }; break; }
         const ns = r.status;
-        let bonus = 0, bonusPct = 0;
+        // Saldo, bonus Saldo IN (10% atau bonus Membership), riwayat dan log sudah diproses server dalam satu transaksi.
+        const bonus = ns === "approved" ? Number(r.bonus || 0) : 0;
+        const bonusPct = Number(r.bonus_pct || 0);
         if (ns === "approved") {
-          const isEwallet = String(dep2.payment_method || "").toUpperCase() !== "QRIS";
-          bonusPct = isEwallet ? 12 : 15;
-          bonus = dep2.amount >= 10000 ? Math.floor(dep2.amount * (bonusPct / 100)) : 0;
-          await supabase.from("balance_transactions").insert({ visitor_id: dep2.visitor_id, type: "topup", amount: dep2.amount, description: `Deposit ${dep2.payment_method} dikonfirmasi (TRX: ${dep2.trx_id})` });
-          if (bonus > 0) {
-            await supabase.rpc("add_topup_bonus_to_saldo_in", { p_visitor_id: dep2.visitor_id, p_amount: bonus });
-            await supabase.from("balance_transactions").insert({ visitor_id: dep2.visitor_id, type: "topup_bonus", amount: bonus, description: `🎁 Bonus ${bonusPct}% deposit → Saldo IN (TRX: ${dep2.trx_id})` });
-          }
           await supabase.from("notifications").insert({ visitor_id: dep2.visitor_id, title: "Deposit Dikonfirmasi", message: bonus > 0 ? `Deposit ${dep2.trx_id} Rp ${dep2.amount.toLocaleString()} masuk + Saldo IN +Rp ${bonus.toLocaleString()} (bonus ${bonusPct}%, khusus pembelian internal)` : `Deposit ${dep2.trx_id} sebesar Rp ${dep2.amount.toLocaleString()} telah dikonfirmasi`, type: "success" });
-        } else {
-          await supabase.from("notifications").insert({ visitor_id: dep2.visitor_id, title: "Deposit Ditolak", message: `Deposit ${dep2.trx_id} ditolak${reason ? ": " + String(reason).slice(0, 200) : ""}`, type: "warning" });
         }
         result = { deposit: fresh || dep2, new_status: ns, already: false, balance_before: r.balance_before ?? null, balance_after: r.balance_after ?? null, bonus, user: usr };
         break;

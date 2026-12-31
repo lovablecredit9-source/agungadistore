@@ -4265,28 +4265,23 @@ async function ownerListDeposits(admin: any, token: string, chatId: string, edit
 async function ownerApproveDeposit(admin: any, token: string, chatId: string, depId: string, editMsgId: number | null) {
   const { data: dep } = await admin.from("deposits").select("*").eq("id", depId).maybeSingle();
   if (!dep || dep.status !== "pending") { await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ Deposit tidak valid." }); await ownerListDeposits(admin, token, chatId, editMsgId); return; }
-  const { data: ub } = await admin.from("user_balances").select("id,balance").eq("visitor_id", dep.visitor_id).maybeSingle();
-  if (!ub) { await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ User tidak ditemukan." }); return; }
-  const newBal = (ub.balance || 0) + dep.amount;
-  await admin.from("user_balances").update({ balance: newBal, updated_at: new Date().toISOString() }).eq("id", ub.id);
-  await admin.from("deposits").update({ status: "completed", updated_at: new Date().toISOString() }).eq("id", depId);
-  await admin.from("balance_transactions").insert({
-    visitor_id: dep.visitor_id, user_balance_id: ub.id, type: "deposit", amount: dep.amount,
-    description: `Deposit ${dep.payment_method} disetujui owner`, trx_id: dep.trx_id,
-  }).catch(() => {});
-  // Bonus 10% ke saldo IN
-  const bonus = Math.floor(dep.amount * 0.1);
-  if (bonus > 0) await admin.rpc("add_topup_bonus_to_saldo_in", { p_visitor_id: dep.visitor_id, p_amount: bonus }).catch(() => {});
-  await admin.rpc("create_notification", { p_visitor_id: dep.visitor_id, p_title: "✅ Deposit disetujui", p_message: `Deposit ${fmtRp(dep.amount)} berhasil (TRX ${dep.trx_id}). Bonus ${fmtRp(bonus)} ke Saldo IN.`, p_type: "success", p_related_id: dep.trx_id }).catch(() => {});
-  await tgApi(token, "sendMessage", { chat_id: chatId, text: `✅ Deposit ${fmtRp(dep.amount)} untuk ${esc(dep.username)} disetujui.` });
+  // Satu aturan dengan panel admin: saldo + bonus (10% atau bonus Membership) diproses atomik di server.
+  const { data: r, error } = await admin.rpc("process_deposit_atomic", { p_deposit_id: depId, p_action: "approve", p_reason: null });
+  if (error || r?.error || r?.already) {
+    const why = error ? "Gagal memproses deposit, saldo tidak diubah." : r?.error === "balance_not_found" ? "User tidak ditemukan." : "Deposit sudah diproses.";
+    await tgApi(token, "sendMessage", { chat_id: chatId, text: `❌ ${why}` });
+    await ownerListDeposits(admin, token, chatId, editMsgId); return;
+  }
+  const bonus = Number(r?.bonus || 0);
+  try { await admin.rpc("create_notification", { p_visitor_id: dep.visitor_id, p_title: "✅ Deposit disetujui", p_message: bonus > 0 ? `Deposit ${fmtRp(dep.amount)} berhasil (TRX ${dep.trx_id}). Bonus ${Number(r?.bonus_pct || 0)}% ${fmtRp(bonus)} ke Saldo IN.` : `Deposit ${fmtRp(dep.amount)} berhasil (TRX ${dep.trx_id}).`, p_type: "success", p_related_id: dep.trx_id }); } catch (_) { /* notifikasi tidak boleh membatalkan persetujuan */ }
+  await tgApi(token, "sendMessage", { chat_id: chatId, text: `✅ Deposit ${fmtRp(dep.amount)} untuk ${esc(dep.username)} disetujui.${bonus > 0 ? ` Bonus Saldo IN ${fmtRp(bonus)}.` : ""}` });
   await ownerListDeposits(admin, token, chatId, editMsgId);
 }
 
 async function ownerRejectDeposit(admin: any, token: string, chatId: string, depId: string, editMsgId: number | null) {
-  const { data: dep } = await admin.from("deposits").select("visitor_id,amount,trx_id,status").eq("id", depId).maybeSingle();
-  if (!dep || dep.status !== "pending") { await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ Deposit tidak valid." }); return; }
-  await admin.from("deposits").update({ status: "cancelled", cancel_reason: "Ditolak owner via TG", updated_at: new Date().toISOString() }).eq("id", depId);
-  await admin.rpc("create_notification", { p_visitor_id: dep.visitor_id, p_title: "❌ Deposit ditolak", p_message: `Deposit ${fmtRp(dep.amount)} (${dep.trx_id}) ditolak owner. Silakan ajukan ulang.`, p_type: "error", p_related_id: dep.trx_id }).catch(() => {});
+  // Penolakan + notifikasi ke user dilakukan atomik di server (hanya deposit yang masih pending).
+  const { data: r, error } = await admin.rpc("process_deposit_atomic", { p_deposit_id: depId, p_action: "reject", p_reason: "Ditolak owner via Telegram" });
+  if (error || r?.error || r?.already) { await tgApi(token, "sendMessage", { chat_id: chatId, text: "❌ Deposit tidak valid." }); return; }
   await tgApi(token, "sendMessage", { chat_id: chatId, text: `❌ Deposit ditolak.` });
   await ownerListDeposits(admin, token, chatId, editMsgId);
 }

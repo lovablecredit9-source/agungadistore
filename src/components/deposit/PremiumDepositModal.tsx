@@ -11,6 +11,8 @@ export interface CreatedDeposit { id: string; trx_id: string; amount: number; pa
 interface Props {
   ewallets: EwalletConfig[];
   qrisUrl: string;
+  /** Akun saldo yang sedang masuk; dipakai server untuk menghitung bonus Membership. */
+  visitorId?: string | null;
   hasPin: boolean;
   onClose: () => void;
   onForgotPin: () => void;
@@ -42,7 +44,7 @@ function Money({ value, className }: { value: number; className?: string }) {
   return <span className={className}>{formatRupiah(useAnimatedNumber(value))}</span>;
 }
 
-export default function PremiumDepositModal({ ewallets, qrisUrl, hasPin, onClose, onForgotPin, onSubmit, onViewHistory, onSendWa, statusOf }: Props) {
+export default function PremiumDepositModal({ visitorId, ewallets, qrisUrl, hasPin, onClose, onForgotPin, onSubmit, onViewHistory, onSendWa, statusOf }: Props) {
   const [method, setMethod] = useState<string | null>(null);
   const [raw, setRaw] = useState("");
   const [touched, setTouched] = useState(false);
@@ -62,8 +64,8 @@ export default function PremiumDepositModal({ ewallets, qrisUrl, hasPin, onClose
   const failed = liveStatus === "rejected" || liveStatus === "cancelled";
 
   // Preview pembagian dari server (aturan yang sama dengan approval admin).
-  const { preview, loading: previewLoading } = useDepositPreview(amount, !error && !created);
-  const { preview: successPreview } = useDepositPreview(created?.amount ?? 0, !!created);
+  const { preview, loading: previewLoading } = useDepositPreview(amount, !error && !created, { visitorId });
+  const { preview: successPreview } = useDepositPreview(created?.amount ?? 0, !!created, { depositId: created?.id, visitorId: created?.visitor_id });
 
   async function submit() {
     setTouched(true);

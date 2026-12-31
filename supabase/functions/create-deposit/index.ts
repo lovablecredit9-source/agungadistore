@@ -63,7 +63,7 @@ Deno.serve(async (request) => {
     const deposit = (created as any)?.deposit;
     const isDuplicate = (created as any)?.duplicate === true;
     if (!insertError && deposit && isDuplicate) {
-      const { data: preview } = await admin.rpc("get_deposit_bonus_preview", { p_amount: amount });
+      const { data: preview } = await admin.rpc("get_member_deposit_preview", { p_amount: amount, p_visitor_id: visitorId });
       return Response.json({ success: true, deposit, duplicate: true, bonus_preview: preview }, { headers: corsHeaders });
     }
 
@@ -98,7 +98,7 @@ Deno.serve(async (request) => {
       }
     } catch (e) { console.error("notif dispatch error:", e); }
 
-    const { data: preview } = await admin.rpc("get_deposit_bonus_preview", { p_amount: amount });
+    const { data: preview } = await admin.rpc("get_member_deposit_preview", { p_amount: amount, p_visitor_id: visitorId });
     return Response.json({ success: true, deposit, bonus_preview: preview }, { headers: corsHeaders });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Terjadi kesalahan saat membuat deposit";

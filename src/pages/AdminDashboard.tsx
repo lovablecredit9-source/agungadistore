@@ -605,7 +605,7 @@ const AdminDashboard = () => {
     await supabase.from("notifications").insert({
       visitor_id: dep.visitor_id, title: "Deposit Disetujui ✅",
       message: bonus > 0
-        ? `Deposit ${fmt(dep.amount)} berhasil. Bonus 10% +${fmt(bonus)} masuk ke Saldo IN (bisa dipakai untuk Game Shop).`
+        ? `Deposit ${fmt(dep.amount)} berhasil. Bonus ${Number((res as any)?.bonus_pct || 10)}% +${fmt(bonus)} masuk ke Saldo IN (bisa dipakai untuk Game Shop).`
         : `Deposit ${fmt(dep.amount)} berhasil diverifikasi. Saldo telah ditambahkan.`,
       type: "deposit_approved",
     } as any);

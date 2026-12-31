@@ -200,3 +200,9 @@
 - [ ] Menunggu jenis hadiah yang sah dari pemilik: gift kosmetik/digital khusus dan Gift Box yang bisa dihadiahkan.
 - [ ] Belum diuji nyata: Flash Sale early (broadcast akan mengenai member asli), email customer Inbox/Spam, prioritas tiket/chat, kuota ponsel kedua di layar musik.
 - [ ] Profil eksklusif selain badge/kartu belum dibuat; laporan potongan produk langsung belum ada ledger khusus.
+
+## Lanjutan 31 Des 2026 (siang)
+- [x] Diskon event "Tanpa batas": batas Rp100.000 dihapus di tiga hari New Year Sale.
+- [x] Bonus deposit satu aturan: layar deposit/riwayat/panel admin menampilkan bonus Membership; bot Telegram & WhatsApp menyetujui lewat server (diuji dengan akun sementara, dibatalkan).
+- [ ] Belum diuji: tombol setujui deposit di bot Telegram/WhatsApp sungguhan; layar deposit dengan akun Membership di browser.
+- [ ] Top-up manual admin masih beda persen (panel 10%, bot WA 15%) dan `set_deposit_status` bot hanya mengubah status: menunggu keputusan pemilik.

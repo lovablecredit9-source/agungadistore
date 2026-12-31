@@ -18579,6 +18579,10 @@ export type Database = {
         }[]
       }
       get_deposit_bonus_preview: { Args: { p_amount: number }; Returns: Json }
+      get_member_deposit_preview: {
+        Args: { p_amount: number; p_deposit_id?: string; p_visitor_id: string }
+        Returns: Json
+      }
       get_music_wrapped: {
         Args: { p_days?: number; p_visitor_id: string }
         Returns: {
@@ -18746,6 +18750,10 @@ export type Database = {
       premium_quest_period_start: {
         Args: { p_period: string }
         Returns: string
+      }
+      process_deposit_atomic: {
+        Args: { p_action: string; p_deposit_id: string; p_reason?: string }
+        Returns: Json
       }
       purchase_bundle_atomic: {
         Args: {
