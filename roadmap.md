@@ -206,3 +206,8 @@
 - [x] Bonus deposit satu aturan: layar deposit/riwayat/panel admin menampilkan bonus Membership; bot Telegram & WhatsApp menyetujui lewat server (diuji dengan akun sementara, dibatalkan).
 - [ ] Belum diuji: tombol setujui deposit di bot Telegram/WhatsApp sungguhan; layar deposit dengan akun Membership di browser.
 - [ ] Top-up manual admin masih beda persen (panel 10%, bot WA 15%) dan `set_deposit_status` bot hanya mengubah status: menunggu keputusan pemilik.
+
+## Pembayaran Membership gagal di akun uji (31 Des 2026, sore)
+- [x] Login admin di ponsel yang sama menimpa sesi akun Saldo sehingga pembelian ditolak: sesi admin dan akun Saldo kini berdampingan (diuji di layar dengan akun admin asli dan akun Purit sampai dialog PIN).
+- [x] Server terbukti bisa menjual tiga tier ke akun Purit (simulasi yang dibatalkan) dan pembayaran penuh lulus dengan akun uji sementara.
+- [ ] Menunggu pemilik: tulisan error persisnya, untuk memastikan tidak ada penyebab kedua; pembayaran dengan PIN asli akun Purit belum bisa saya uji.

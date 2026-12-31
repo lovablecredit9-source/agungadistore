@@ -129,7 +129,7 @@ Deno.serve(async (req) => {
     }
     if (!body.pin) return reply({ needPin: true, error: "Masukkan PIN pembeli untuk membayar." });
     const pinErr = await verifyAccountPin(admin, buyer.visitor_id, body.pin);
-    if (pinErr) return reply({ needPin: true, pinMissing: pinErr.startsWith("PIN belum"), pinError: true, error: pinErr });
+    if (pinErr) { console.warn("membership purchase rejected", buyer.id, pinErr); return reply({ needPin: true, pinMissing: pinErr.startsWith("PIN belum"), pinError: true, error: pinErr }); }
     if (!body.requestId) return reply({ error: "Konfirmasi pembelian ulang untuk mendapatkan nomor transaksi." }, 400);
     const { data, error } = await admin.rpc("store_membership_purchase", { p_buyer: buyer.id, p_recipient: recipient.id, p_plan: plan.id, p_ref: body.requestId, p_voucher: body.voucherCode?.trim() || null, p_expected: body.expectedPrice ?? null });
     if (error) throw error;
@@ -138,7 +138,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     const msg = String((e as { message?: string })?.message || "");
     const known = Object.keys(errors).find((k) => msg.includes(k));
-    if (!known) console.error("purchase-store-premium", msg);
+    console.error("purchase-store-premium", known || msg);
     return reply({ error: known ? errors[known] : "Permintaan gagal diproses. Saldo dan hak membership tidak berubah." }, known ? 400 : 500);
   }
 });

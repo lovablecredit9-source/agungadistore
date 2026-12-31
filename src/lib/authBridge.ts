@@ -3,6 +3,7 @@ import { getDeviceSummary } from "@/lib/device-info";
 import { loginDeviceDetails } from "@/lib/login-device-client";
 import { rememberDeviceToken } from "@/lib/deviceToken";
 import { getVisitorId } from "@/lib/visitor-id";
+import { dropSessionSlot } from "@/lib/sessionSlots";
 
 /** Marks that this browser's login session belongs to the wallet login (not the admin panel). */
 export const WALLET_AUTH_FLAG = "aas_wallet_auth_uid";
@@ -104,6 +105,7 @@ export async function signOutWalletAuth() {
   const flagged = localStorage.getItem(WALLET_AUTH_FLAG);
   localStorage.removeItem(WALLET_AUTH_FLAG);
   if (!flagged) return;
+  dropSessionSlot(flagged);
   const { data } = await supabase.auth.getSession();
   if (data.session?.user.id === flagged) await supabase.auth.signOut({ scope: "local" });
 }

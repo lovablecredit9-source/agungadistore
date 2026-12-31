@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { ADMIN_UID_KEY, ensureSession } from "@/lib/sessionSlots";
 import { useNavigate } from "@/lib/router-compat";
 import { AlertCircle, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from "lucide-react";
 
@@ -23,9 +24,10 @@ const AdminLogin = () => {
 
   // Sesi admin yang masih aktif langsung diteruskan ke dashboard.
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }) => {
+    // Sesi admin yang tertimpa login akun Saldo di browser ini dipulihkan dulu.
+    ensureSession("admin").then(() => supabase.auth.getSession()).then(async ({ data }) => {
       const uid = data.session?.user.id;
-      if (uid && (await isAdmin(uid))) navigate("/admin/dashboard", { replace: true });
+      if (uid && (await isAdmin(uid))) { localStorage.setItem(ADMIN_UID_KEY, uid); navigate("/admin/dashboard", { replace: true }); }
     });
   }, [navigate]);
 
@@ -44,10 +46,11 @@ const AdminLogin = () => {
         return;
       }
       if (!(await isAdmin(data.user.id))) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
         setError("Kredensial admin tidak valid.");
         return;
       }
+      localStorage.setItem(ADMIN_UID_KEY, data.user.id);
       setSuccess(true);
       navigate("/admin/dashboard");
     } catch {

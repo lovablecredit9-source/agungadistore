@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 import { installFunctionErrorUnwrap } from "./lib/functionError";
+import { initSessionSlots } from "./lib/sessionSlots";
 
 function preventBfCacheStaleRestores() {
   window.addEventListener("pageshow", (event) => {
@@ -27,6 +28,7 @@ async function clearLegacyPwaArtifacts() {
 
 preventBfCacheStaleRestores();
 installFunctionErrorUnwrap();
+initSessionSlots();
 
 createRoot(document.getElementById("root")!).render(<App />);
 

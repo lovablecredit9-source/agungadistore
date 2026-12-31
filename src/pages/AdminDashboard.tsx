@@ -4,6 +4,7 @@ import AdminProductCatalog from "@/components/admin/AdminProductCatalog";
 import TicketUserPresence from "@/components/support/TicketUserPresence";
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { ADMIN_UID_KEY, WALLET_UID_KEY, dropSessionSlot, ensureSession } from "@/lib/sessionSlots";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -323,6 +324,13 @@ const AdminDashboard = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Kembali ke tab admin setelah memakai akun Saldo di tab lain: pakai lagi sesi admin.
+  useEffect(() => {
+    const restore = () => { if (document.visibilityState === "visible") void ensureSession("admin"); };
+    document.addEventListener("visibilitychange", restore);
+    return () => document.removeEventListener("visibilitychange", restore);
+  }, []);
 
   useEffect(() => {
     checkAuth();
@@ -645,6 +653,8 @@ const AdminDashboard = () => {
   }
 
   async function checkAuth() {
+    // Login akun Saldo di browser yang sama menimpa sesi admin: pulihkan dulu sesi admin yang tersimpan.
+    await ensureSession("admin");
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) { navigate("/admin/login"); return; }
     const uid = session.user.id;
@@ -654,11 +664,14 @@ const AdminDashboard = () => {
     ]);
     if (!a.data && !sa.data) {
       // Non-admin accounts never see the admin UI; backend RLS/edge checks stay the real gate.
+      // Sesi ini bisa milik akun Saldo yang sedang login di browser ini: jangan dikeluarkan.
       setAdminAllowed(false);
-      await supabase.auth.signOut();
+      localStorage.removeItem(ADMIN_UID_KEY);
+      if (uid !== localStorage.getItem(WALLET_UID_KEY)) { dropSessionSlot(uid); await supabase.auth.signOut({ scope: "local" }); }
       navigate("/admin/login", { replace: true });
       return;
     }
+    localStorage.setItem(ADMIN_UID_KEY, uid);
     setAdminAllowed(true);
     fetchAdminRole(uid);
   }
@@ -1088,7 +1101,13 @@ const AdminDashboard = () => {
   }
 
   async function handleLogout() {
-    await supabase.auth.signOut();
+    // Hanya sesi admin yang dikeluarkan; sesi akun Saldo di browser ini tetap utuh.
+    const adminUid = localStorage.getItem(ADMIN_UID_KEY);
+    await ensureSession("admin");
+    const { data } = await supabase.auth.getSession();
+    if (!adminUid || data.session?.user.id === adminUid) await supabase.auth.signOut();
+    localStorage.removeItem(ADMIN_UID_KEY);
+    dropSessionSlot(adminUid);
     navigate("/admin/login");
   }
 

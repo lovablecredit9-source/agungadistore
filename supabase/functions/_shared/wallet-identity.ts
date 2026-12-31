@@ -41,6 +41,7 @@ export async function resolveWalletIdentity(request: Request, admin: any, claime
   const { data: wallet } = await admin.from("user_balances").select("id, visitor_id, auth_user_id, totp_enabled").eq("visitor_id", claimed).maybeSingle();
   if (!wallet) return { ok: false, status: 404, error: "Akun saldo tidak ditemukan. Silakan login ulang di menu Saldo.", code: "wallet_not_found" };
   if (wallet.auth_user_id && wallet.auth_user_id !== authUserId) {
+    console.warn("wallet identity mismatch", wallet.id, authUserId ? "other_session" : "no_session");
     return { ok: false, status: 401, error: "Sesi login diperlukan untuk wallet ini. Silakan login ulang.", code: "auth_required" };
   }
   return { ok: true, via: "legacy", walletId: wallet.id, visitorId: wallet.visitor_id };
