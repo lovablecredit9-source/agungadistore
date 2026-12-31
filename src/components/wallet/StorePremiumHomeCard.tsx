@@ -4,15 +4,16 @@ import type { PremiumInfo } from "@/hooks/useStorePremium";
 import { formatWib, gemMembershipActive, remainingParts, storePremiumHomeState, type GemSub } from "./membershipHomeState";
 
 interface PremiumProps {
-  premium: Pick<PremiumInfo, "isPremium" | "isLocked" | "expiresAt" | "planName" | "daysLeft" | "lockedUntil">;
+  premium: Pick<PremiumInfo, "isPremium" | "isLocked" | "expiresAt" | "planName" | "daysLeft" | "lockedUntil" | "tier">;
   /** Active benefit count from the admin benefit config; null = unknown, so not shown. */
   activeBenefitCount: number | null;
   onOpen: () => void;
   now?: number;
 }
 
-/** 👑 Membership Premium Toko card for Beranda/Saldo. Reads backend state only. */
+/** 👑 Membership Membership card for Beranda/Saldo. Reads backend state only. */
 export function StorePremiumHomeCard({ premium, activeBenefitCount, onOpen, now = Date.now() }: PremiumProps) {
+  const title = premium.tier === "plusplus" ? "Membership++" : premium.tier === "plus" ? "Membership+" : "Membership";
   const state = storePremiumHomeState(premium, now);
   const active = state === "active" || state === "ending";
   const left = remainingParts(premium.expiresAt, now);
@@ -24,8 +25,8 @@ export function StorePremiumHomeCard({ premium, activeBenefitCount, onOpen, now 
         className="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-amber-500/30 bg-card p-3 text-left">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground"><Lock className="h-5 w-5" /></span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-500">Membership Premium</span>
-          <span className="block truncate text-sm font-bold text-foreground">Premium dikunci</span>
+          <span className="block text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-500">{title}</span>
+          <span className="block truncate text-sm font-bold text-foreground">Membership dikunci</span>
           {premium.lockedUntil && <span className="block truncate text-[11px] text-muted-foreground">Sampai {formatWib(premium.lockedUntil)}</span>}
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -39,9 +40,9 @@ export function StorePremiumHomeCard({ premium, activeBenefitCount, onOpen, now 
         className="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-dashed border-amber-500/40 bg-card p-3 text-left transition hover:border-amber-500/70">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-500/10 text-amber-500"><Crown className="h-5 w-5" /></span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-500">Membership Premium</span>
+          <span className="block text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-500">{title}</span>
           <span className="block truncate text-sm font-bold text-foreground">Belum aktif</span>
-          <span className="block truncate text-[11px] text-muted-foreground">Dapatkan benefit Premium Toko</span>
+          <span className="block truncate text-[11px] text-muted-foreground">Dapatkan benefit Membership</span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-500/40 px-2.5 py-1.5 text-[11px] font-bold text-amber-500">
           Lihat Paket <ChevronRight className="h-3 w-3" />
@@ -55,7 +56,7 @@ export function StorePremiumHomeCard({ premium, activeBenefitCount, onOpen, now 
       type="button" onClick={onOpen} data-testid="store-premium-card" data-state={state}
       initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} whileTap={{ scale: 0.98 }}
       className="relative block w-full min-w-0 overflow-hidden rounded-2xl p-[1.5px] text-left bg-gradient-to-br from-amber-200 via-amber-500 to-yellow-300 shadow-[0_10px_30px_-12px_rgba(245,158,11,0.55)]"
-      aria-label={`Membership Premium ${premium.planName ?? ""} aktif, buka detail`}
+      aria-label={`${title} ${premium.planName ?? ""} aktif, buka detail`}
     >
       <div className="relative overflow-hidden rounded-[15px] bg-gradient-to-br from-amber-950/95 via-stone-950/95 to-amber-900/90 p-3.5 backdrop-blur-xl">
         <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-amber-400/25 blur-3xl" />
@@ -66,13 +67,13 @@ export function StorePremiumHomeCard({ premium, activeBenefitCount, onOpen, now 
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300">Membership Premium</span>
+              <span className="truncate text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300">{title}</span>
               <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black ${state === "ending" ? "bg-orange-500 text-orange-50" : "bg-amber-300 text-amber-950"}`}>
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                 {state === "ending" ? "SEGERA BERAKHIR" : "AKTIF"}
               </span>
             </div>
-            <p className="mt-0.5 truncate text-[15px] font-black text-amber-50">{premium.planName ?? "Premium Toko"}</p>
+            <p className="mt-0.5 truncate text-[15px] font-black text-amber-50">{premium.planName ?? "Membership"}</p>
           </div>
         </div>
         <div className="relative mt-3 grid grid-cols-2 gap-2">
@@ -87,7 +88,7 @@ export function StorePremiumHomeCard({ premium, activeBenefitCount, onOpen, now 
           </div>
         </div>
         <div className="relative mt-2.5 flex items-center justify-between gap-2 text-[11px] font-bold text-amber-200">
-          <span className="truncate">{activeBenefitCount && activeBenefitCount > 0 ? `${activeBenefitCount} benefit aktif` : "Membership Premium aktif"}</span>
+          <span className="truncate">{activeBenefitCount && activeBenefitCount > 0 ? `${activeBenefitCount} benefit aktif` : "Membership aktif"}</span>
           <span className="inline-flex shrink-0 items-center gap-0.5">Lihat Membership <ChevronRight className="h-3.5 w-3.5" /></span>
         </div>
       </div>

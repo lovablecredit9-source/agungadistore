@@ -45,28 +45,29 @@ describe("Premium Toko home card", () => {
     expect(screen.queryByText("AKTIF")).toBeNull();
   });
 
-  it("CASE 4: locked → 'Premium dikunci', never AKTIF", () => {
+  it("CASE 4: locked → 'Membership dikunci', never AKTIF", () => {
     render(<StorePremiumHomeCard premium={{ ...base, isLocked: true, planName: "Premium 1 Bulan", expiresAt: inDays(10), daysLeft: 10, lockedUntil: inDays(2) }} activeBenefitCount={4} onOpen={() => {}} now={NOW} />);
     expect(screen.getByTestId("store-premium-card").dataset.state).toBe("locked");
-    expect(screen.getByText("Premium dikunci")).toBeTruthy();
+    expect(screen.getByText("Membership dikunci")).toBeTruthy();
     expect(screen.queryByText("AKTIF")).toBeNull();
   });
 
   it("unknown benefit count falls back to plain text, no invented number", () => {
     render(<StorePremiumHomeCard premium={{ ...base, isPremium: true, planName: "P", expiresAt: inDays(20), daysLeft: 20 }} activeBenefitCount={null} onOpen={() => {}} now={NOW} />);
-    expect(screen.getByText("Membership Premium aktif")).toBeTruthy();
+    expect(screen.getByText("Membership aktif")).toBeTruthy();
   });
 });
 
 describe("CASE 5/6: admin grant or purchase → card follows get_store_premium_info", () => {
   beforeEach(() => rpcMock.mockReset());
   it("refetches on refresh-store-premium and flips to premium only when backend says so", async () => {
-    rpcMock.mockResolvedValueOnce({ data: [{ is_premium: false, plan_name: null, expires_at: null, days_left: 0, is_locked: false }] });
+    let row = { is_premium: false, plan_name: null as string | null, expires_at: null as string | null, days_left: 0, is_locked: false };
+    rpcMock.mockImplementation((fn: string) => Promise.resolve({ data: fn === "get_store_plus_info" ? { tier: row.is_premium ? "premium" : "none" } : [row] }));
     const { result } = renderHook(() => useStorePremium("v1"));
     await waitFor(() => expect(rpcMock).toHaveBeenCalledWith("get_store_premium_info", { p_visitor_id: "v1" }));
     expect(result.current.isPremium).toBe(false);
     const exp = new Date(Date.now() + 29 * 86_400_000).toISOString();
-    rpcMock.mockResolvedValueOnce({ data: [{ is_premium: true, plan_name: "Premium 1 Bulan", expires_at: exp, days_left: 29, is_locked: false }] });
+    row = { is_premium: true, plan_name: "Premium 1 Bulan", expires_at: exp, days_left: 29, is_locked: false };
     await act(async () => { window.dispatchEvent(new Event("refresh-store-premium")); });
     await waitFor(() => expect(result.current.isPremium).toBe(true));
     expect(result.current.planName).toBe("Premium 1 Bulan");

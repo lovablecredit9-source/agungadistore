@@ -1,3 +1,4 @@
+import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 import { isAdminRequest, forbidden } from "../_shared/admin.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { accountHasPin, accountPinVisitorId, linkedPinVisitorIds, setAccountPin, verifyAccountPin } from "../_shared/pin.ts";
@@ -109,7 +110,12 @@ Deno.serve(async (request) => {
     }
 
     // PIN disimpan di akun saldo (bukan perangkat).
-    const accountVid = visitorId ? await accountPinVisitorId(admin, visitorId) : "";
+    let accountVid = visitorId ? await accountPinVisitorId(admin, visitorId) : "";
+    if (["create", "verify"].includes(action)) {
+      const identity = await resolveWalletIdentity(request, admin, accountVid);
+      if (!identity.ok) return Response.json({ error: identity.error, needLogin: true }, { status: identity.status, headers: corsHeaders });
+      accountVid = identity.visitorId;
+    }
     const cleanPin = typeof pin === "string" || typeof pin === "number" ? String(pin).trim() : "";
     const cleanNewPin = typeof newPin === "string" || typeof newPin === "number" ? String(newPin).trim() : "";
 

@@ -183,3 +183,13 @@
 - [ ] Belum diuji langsung: Flash Sale lebih awal 60 menit di server (membuat Flash Sale uji akan mengirim notifikasi ke member asli), voucher storage, pembelian dengan event diskon aktif
 - [ ] Belum dibuat: Koin Streak dan item kosmetik sebagai isi Gift Box, promo Flash Sale khusus Membership+ (mode terpisah), tampilan profil khusus selain badge
 - [ ] Manfaat Premium Toko yang masih OFF (harga member, diskon Kredit Game, bonus mingguan, hadiah bulanan) sudah ada di server; tinggal dinyalakan admin
+
+## Tiga tier Membership (31 Des 2026)
+- [x] Tier ++, konfigurasi server/admin dan harga tanpa mengubah paket lama.
+- [x] Pembelian/gift username atomik, entitlement, klaim tunggal, bonus dan storage sementara; diuji akun uji.
+- [x] Tiga kartu, perbandingan, voucher/gift/bonus/riwayat, badge, diskon, Flash early dan prioritas tiket; desktop/ponsel diuji.
+- [x] 102 pemeriksaan server, 479 tes proyek, 4 tahap browser lulus. Gmail admin terbukti terkirim; customer akun uji tanpa email dilewati.
+- [ ] Menunggu katalog/aturan event dari pemilik: diskon tiket event, kuota, voucher Flash Sale khusus tier, bonus tiket gratis dan promo hanya +/++. Tidak diiklankan aktif.
+- [ ] Menunggu jenis hadiah yang sah dari pemilik: gift kosmetik/digital khusus dan Gift Box yang bisa dihadiahkan.
+- [ ] Belum diuji nyata: Flash Sale early (broadcast akan mengenai member asli), email customer Inbox/Spam, prioritas tiket/chat, kuota ponsel kedua di layar musik.
+- [ ] Profil eksklusif selain badge/kartu belum dibuat; laporan potongan produk langsung belum ada ledger khusus.

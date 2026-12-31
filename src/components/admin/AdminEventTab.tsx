@@ -10,7 +10,7 @@ import { countdownParts, eventPhase, eventPrice, formatWib, pad2, type DiscountE
 
 const COVERED = [
   "Lucky Royale: semua spin, Mystery Box, Akses Token Shop, Jam Hoki, Nyawa Premium, voucher diskon",
-  "Membership streak, Premium Toko, Fire Pass (Premium & Misi PRO), Season Pass, Streak Pass, Premium Quest, Power Pack, Premium Anon Chat",
+  "Membership streak, Membership, Fire Pass (Premium & Misi PRO), Season Pass, Streak Pass, Premium Quest, Power Pack, Premium Anon Chat",
   "Beli Gem, Kredit Game, Koin Streak, Auto-Klaim Streak, Streak Freeze, Paket Bundel, Storage Musik",
   "Game untung-untungan: Scratch Card, Lucky Draw, Slot, Lucky Wheel, Spin Wheel & Mystery Box Streak, Mystery Box Expansion, Faded Wheel, Roda Diskon",
   "Toko koin/gem: Streak Shop, Mystery Shop, Mega Shop (Battle Pass, skin, group buy), Event Shop, Rotating Shop, Flash Deal & Flash Sale (koin, gem, saldo), Booster Poin",

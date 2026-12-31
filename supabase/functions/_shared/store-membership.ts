@@ -1,8 +1,8 @@
 // Aturan murni membership toko (dipakai edge function dan diuji Vitest): masa aktif, penerima hadiah,
 // dan diskon produk Membership+.
-export type Tier = "premium" | "plus";
+export type Tier = "premium" | "plus" | "plusplus";
 
-export const tierLabel = (t: Tier) => (t === "plus" ? "Membership+" : "Premium Toko");
+export const tierLabel = (t: Tier) => t === "plusplus" ? "Membership++" : t === "plus" ? "Membership+" : "Membership";
 
 /** Perpanjangan dimulai dari masa aktif terjauh pada tingkat yang sama; kalau sudah habis, dari sekarang. */
 export function extendWindow(latestExpiresAt: string | null, durationDays: number, now = Date.now()): { startsAt: string; expiresAt: string; renewal: boolean } {
@@ -36,7 +36,17 @@ export function plusProductCut(subtotal: number, cfg: PlusDiscountConfig, o: { i
 }
 
 /** Menit akses awal Flash Sale: Membership+ memakai yang terbesar dari dua tingkat. */
-export function flashEarlyMinutes(tier: "none" | Tier, premiumMinutes: number, plusMinutes: number): number {
+export function flashEarlyMinutes(tier: "none" | Tier, premiumMinutes: number, plusMinutes: number, ultimateMinutes = 120): number {
+  if (tier === "plusplus") return Math.max(premiumMinutes || 0, plusMinutes || 0, ultimateMinutes || 0);
   if (tier === "plus") return Math.max(premiumMinutes || 0, plusMinutes || 0);
   return tier === "premium" ? Math.max(0, premiumMinutes || 0) : 0;
+}
+
+/** Priority ordering for store support; no 24-hour service promise. */
+export const membershipTierRank = (tier: string | null | undefined): number => tier === "plusplus" ? 3 : tier === "plus" ? 2 : tier === "premium" ? 1 : 0;
+
+/** Purchase ledger entries are debits; splitting preserves the exact charged total. */
+export function purchaseDebitPart(total: number, quantity: number, index: number): number {
+  const unit = Math.floor(total / quantity);
+  return -(index === 0 ? total - unit * (quantity - 1) : unit);
 }

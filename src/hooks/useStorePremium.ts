@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 export interface PremiumInfo {
   isPremium: boolean;
+  tier?: "none" | "premium" | "plus" | "plusplus";
   planName: string | null;
   expiresAt: string | null;
   daysLeft: number;
@@ -26,9 +27,11 @@ export function useStorePremium(visitorId: string | null | undefined) {
     try {
       const { data } = await (supabase.rpc as any)("get_store_premium_info", { p_visitor_id: visitorId });
       const row = Array.isArray(data) ? data[0] : data;
+      const { data: tierInfo } = await (supabase.rpc as any)("get_store_plus_info", { p_visitor_id: visitorId });
       if (row) {
         setInfo({
           isPremium: !!row.is_premium,
+          tier: tierInfo?.tier ?? "none",
           planName: row.plan_name ?? null,
           expiresAt: row.expires_at ?? null,
           daysLeft: row.days_left ?? 0,

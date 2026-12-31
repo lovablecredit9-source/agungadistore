@@ -390,10 +390,10 @@ export const StoreProfileModal = ({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="z-[90] !max-w-none !w-screen !h-[100dvh] p-0 overflow-hidden bg-transparent border-0 shadow-none !rounded-none !left-0 !top-0 !translate-x-0 !translate-y-0 [&>button]:hidden">
+      <DialogContent className="z-[90] min-w-0 !max-w-[100vw] !w-screen !h-[100dvh] p-0 overflow-hidden bg-transparent border-0 shadow-none !rounded-none !left-0 !top-0 !translate-x-0 !translate-y-0 [&>button]:hidden">
         <DialogTitle className="sr-only">Profil Agung Adi Store</DialogTitle>
         <DialogDescription className="sr-only">Profil toko, tombol ikuti, voucher follow, chat, share, dan daftar produk.</DialogDescription>
-        <div className="relative h-[100dvh] w-full overflow-hidden bg-background overflow-y-auto">
+        <div className="relative h-[100dvh] min-w-0 w-full max-w-[100vw] overflow-hidden bg-background overflow-y-auto">
           {/* Top bar */}
           <div className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-border/50 bg-background/85 px-3 backdrop-blur-xl">
             <button onClick={() => setOpen(false)} aria-label="Tutup profil toko" className="grid h-9 w-9 place-items-center rounded-full text-foreground transition hover:bg-muted active:scale-90">
@@ -415,7 +415,7 @@ export const StoreProfileModal = ({
           </div>
 
           {/* Kartu identitas toko */}
-          <div className="relative mx-auto -mt-12 max-w-3xl px-4 sm:px-6">
+          <div className="relative mx-auto -mt-12 w-full min-w-0 max-w-3xl px-4 sm:px-6">
             <div className="rounded-3xl border border-border/60 bg-card/95 p-4 shadow-xl backdrop-blur-xl">
               <div className="flex items-start gap-3">
                 <div className="h-20 w-20 shrink-0 rounded-3xl p-[3px] shadow-lg" style={{ background: "linear-gradient(135deg,#f59e0b,#ec4899,#8b5cf6)" }}>
@@ -511,7 +511,7 @@ export const StoreProfileModal = ({
             </div>
           </div>
 
-          <div className="relative mx-auto max-w-3xl px-4 sm:px-6">
+          <div className="relative mx-auto w-full min-w-0 max-w-3xl px-4 sm:px-6">
 
             {/* Produk toko — Tabs: Produk & Kategori */}
             <div className="mt-4 mb-5">

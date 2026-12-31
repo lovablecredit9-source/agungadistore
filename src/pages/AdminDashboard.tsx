@@ -1,3 +1,4 @@
+import { membershipTierRank } from "../../supabase/functions/_shared/store-membership";
 import AdminDepositReview from "@/components/deposit/AdminDepositReview";
 import AdminProductCatalog from "@/components/admin/AdminProductCatalog";
 import TicketUserPresence from "@/components/support/TicketUserPresence";
@@ -45,7 +46,7 @@ import AdminLiveSupportPanel from "@/components/support/AdminLiveSupportPanel";
 import AdminTicketTools from "@/components/support/AdminTicketTools";
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
-function filterAdminTickets<T extends { status: string; priority?: string | null; created_at: string; first_response_at?: string | null }>(list: T[], f: string): T[] {
+function filterAdminTickets<T extends { status: string; priority?: string | null; member_tier?: string | null; created_at: string; first_response_at?: string | null }>(list: T[], f: string): T[] {
   const active = (t: T) => t.status !== "closed" && t.status !== "resolved";
   const day = Date.now() - 86400000;
   const out = list.filter((t) =>
@@ -54,7 +55,7 @@ function filterAdminTickets<T extends { status: string; priority?: string | null
     : f === "high" ? active(t) && (t.priority === "high" || t.priority === "urgent")
     : f === "active" ? active(t)
     : true);
-  return f === "all" ? out : [...out].sort((a, b) => (PRIORITY_RANK[a.priority || "normal"] ?? 2) - (PRIORITY_RANK[b.priority || "normal"] ?? 2));
+  return [...out].sort((a, b) => membershipTierRank(b.member_tier) - membershipTierRank(a.member_tier) || (PRIORITY_RANK[a.priority || "normal"] ?? 2) - (PRIORITY_RANK[b.priority || "normal"] ?? 2));
 }
 import PremiumBadgeAsync from "@/components/PremiumBadgeAsync";
 import AdminStorePremiumTab from "@/components/AdminStorePremiumTab";
@@ -239,6 +240,7 @@ const AdminDashboard = () => {
 
   // Product Chats
   const [allChats, setAllChats] = useState<ProductChat[]>([]);
+  const [chatMemberTiers, setChatMemberTiers] = useState<Record<string, string>>({});
   const [visitorNames, setVisitorNames] = useState<Record<string, string>>({});
   const [activeChat, setActiveChat] = useState<ProductChat | null>(null);
   const [chatMessages, setChatMessages] = useState<ProductChatMessage[]>([]);
@@ -706,6 +708,11 @@ const AdminDashboard = () => {
         const map: Record<string, string> = {};
         for (const p of (profs as any[]) || []) if (p?.visitor_id && p?.username) map[p.visitor_id] = p.username;
         setVisitorNames(prev => ({ ...prev, ...map }));
+        const tiers = await Promise.all(ids.map(async (id) => {
+          const { data } = await (supabase.rpc as any)("get_store_plus_info", { p_visitor_id: id });
+          return [id, data?.tier || "none"] as const;
+        }));
+        setChatMemberTiers(Object.fromEntries(tiers));
       }
     }
   }
@@ -1604,7 +1611,7 @@ const AdminDashboard = () => {
                             const u = userBalances.find(x => x.phone === t.phone);
                             return u ? <PremiumBadgeAsync visitorId={u.visitor_id} /> : null;
                           })()}
-                          {(t as any).member_tier === "plus" ? <span className="rounded-full bg-violet-600 px-1.5 py-0.5 text-[9px] font-black text-white">💎 MEMBERSHIP+ PRIORITY</span> : t.is_premium_member && <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-white">👑 PREMIUM PRIORITY</span>}
+                          {(t as any).member_tier === "plusplus" ? <span className="rounded-full bg-amber-700 px-1.5 py-0.5 text-[9px] font-black text-white">🔱 MEMBERSHIP++ PRIORITY</span> : (t as any).member_tier === "plus" ? <span className="rounded-full bg-violet-600 px-1.5 py-0.5 text-[9px] font-black text-white">💎 MEMBERSHIP+ PRIORITY</span> : t.is_premium_member && <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-white">👑 MEMBERSHIP PRIORITY</span>}
                         </span>
                         <div className="flex items-center gap-2">
                           <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${t.status === "open" ? "bg-accent/10 text-accent" : "bg-muted text-muted-foreground"}`}>
@@ -1631,7 +1638,7 @@ const AdminDashboard = () => {
                   <Button variant="ghost" size="icon" onClick={() => setActiveTicket(null)}><ChevronLeft className="w-5 h-5" /></Button>
                   <div className="flex-1">
                     <h2 className="text-sm font-extrabold flex items-center gap-1.5">Tiket #{activeTicket.ticket_number}
-                      {(activeTicket as any).member_tier === "plus" ? <span className="rounded-full bg-violet-600 px-1.5 py-0.5 text-[9px] font-black text-white">💎 MEMBERSHIP+ PRIORITY</span> : (activeTicket as any).is_premium_member && <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-white">👑 PREMIUM PRIORITY</span>}
+                      {(activeTicket as any).member_tier === "plusplus" ? <span className="rounded-full bg-amber-700 px-1.5 py-0.5 text-[9px] font-black text-white">🔱 MEMBERSHIP++ PRIORITY</span> : (activeTicket as any).member_tier === "plus" ? <span className="rounded-full bg-violet-600 px-1.5 py-0.5 text-[9px] font-black text-white">💎 MEMBERSHIP+ PRIORITY</span> : (activeTicket as any).is_premium_member && <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-white">👑 MEMBERSHIP PRIORITY</span>}
                     </h2>
                     <p className="text-[10px] text-muted-foreground">{activeTicket.name} • {activeTicket.phone}</p>
                     <TicketUserPresence ticketId={activeTicket.id} />
@@ -1672,7 +1679,7 @@ const AdminDashboard = () => {
               <>
                 <h3 className="font-bold text-sm">Chat Produk ({allChats.length})</h3>
                 {allChats.length === 0 && <p className="text-center text-sm text-muted-foreground py-8">Belum ada chat</p>}
-                {allChats.map(ch => {
+                {[...allChats].sort((a,b) => membershipTierRank(chatMemberTiers[b.visitor_id]) - membershipTierRank(chatMemberTiers[a.visitor_id])).map(ch => {
                   const prod = products.find(p => p.id === ch.product_id);
                   const prodImgs = prod ? getProductImages(prod.id) : [];
                   return (

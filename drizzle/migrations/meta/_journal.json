@@ -281,6 +281,55 @@
       "when": 1798675213273,
       "tag": "0039_membership_expiry_tick_tiebreak",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798677634039,
+      "tag": "0040_membership_ultimate_atomic_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798677911317,
+      "tag": "0041_membership_ultimate_benefits_support",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798678063460,
+      "tag": "0042_membership_username_gifts",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798678285621,
+      "tag": "0043_membership_flash_and_gift_locking",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798678465088,
+      "tag": "0044_storage_account_debit_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798678531397,
+      "tag": "0045_membership_expiry_three_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798678630907,
+      "tag": "0046_storage_receipt_matches_transaction",
+      "breakpoints": true
     }
   ]
 }

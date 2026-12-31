@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { flashEarlyMinutes, plusProductCut } from "../_shared/store-membership.ts";
+import { flashEarlyMinutes, plusProductCut, purchaseDebitPart } from "../_shared/store-membership.ts";
 import { verifyAccountPin } from "../_shared/pin.ts";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 
@@ -106,11 +106,12 @@ Deno.serve(async (request) => {
     const premiumCfg: any = premiumCfgRaw || {};
     // Membership+ (tingkat di atas Premium): status & pengaturannya juga dibaca di server.
     const { data: plusInfoRaw } = await admin.rpc("get_store_plus_info", { p_visitor_id: visitorId });
-    const isPlus = (plusInfoRaw as any)?.tier === "plus";
-    const { data: plusCfgRaw } = await admin.rpc("get_store_plus_config");
+    const memberTier = (plusInfoRaw as any)?.tier || "none";
+    const isPlus = memberTier === "plus" || memberTier === "plusplus";
+    const { data: plusCfgRaw } = await admin.rpc("get_store_membership_config", { p_tier: memberTier === "none" ? "premium" : memberTier });
     const plusCfg: any = plusCfgRaw || {};
     const earlyMs = premiumCfg.flash_early_enabled
-      ? flashEarlyMinutes(isPlus ? "plus" : isPremium ? "premium" : "none", Number(premiumCfg.flash_early_minutes) || 0, Number(plusCfg.flash_early_minutes) || 0) * 60_000 : 0;
+      ? flashEarlyMinutes(memberTier, Number(premiumCfg.flash_early_minutes) || 0, Number(plusCfg.flash_early_minutes) || 0, Number(plusCfg.flash_early_minutes) || 0) * 60_000 : 0;
 
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
@@ -154,22 +155,14 @@ Deno.serve(async (request) => {
       }
     }
 
-    // Member discount Premium: berlaku bila admin mengaktifkan & tidak sedang memakai harga flash sale.
-    let memberDiscountPerItem = 0;
-    if (isPremium && !activeFlashRow && premiumCfg.member_discount_enabled) {
-      const pct = Math.max(0, Math.min(90, Number(premiumCfg.member_discount_pct) || 0));
-      memberDiscountPerItem = Math.floor((unitPrice * pct) / 100);
-      unitPrice = unitPrice - memberDiscountPerItem;
-    }
-
-    let totalPrice = unitPrice * quantity;
-    // Diskon Membership+ per transaksi (persen, ada batas potongan & minimum belanja, hanya produk yang diikutkan admin).
-    // Tidak digabung dengan harga member Premium: yang lebih besar yang dipakai.
-    let plusCut = plusProductCut((unitPrice + memberDiscountPerItem) * quantity, plusCfg, { isPlus, eligible: (product as any).plus_discount_eligible === true, isFlash: !!activeFlashRow });
-    if (plusCut > memberDiscountPerItem * quantity) {
-      unitPrice += memberDiscountPerItem; memberDiscountPerItem = 0;
-      totalPrice = unitPrice * quantity - plusCut;
-    } else plusCut = 0;
+    // One capped membership discount per transaction, never stacked with a Flash Sale.
+    const memberDiscountPerItem = 0;
+    const baseCfg = { discount_enabled: premiumCfg.member_discount_enabled, discount_pct: premiumCfg.member_discount_pct,
+      discount_max: Number(premiumCfg.member_discount_max ?? 10000), discount_min_purchase: Number(premiumCfg.member_discount_min_purchase ?? 0) };
+    const baseCut = plusProductCut(unitPrice * quantity, baseCfg, { isPlus: isPremium, eligible: true, isFlash: !!activeFlashRow });
+    const tierCut = plusProductCut(unitPrice * quantity, plusCfg, { isPlus, eligible: (product as any).plus_discount_eligible === true || (memberTier === "plusplus" && (product as any).ultimate_discount_eligible === true), isFlash: !!activeFlashRow });
+    let plusCut = Math.max(baseCut, tierCut);
+    let totalPrice = unitPrice * quantity - plusCut;
     let voucherIgnored = false;
     let discountAmount = 0;
     let discountVoucherId: string | null = null;
@@ -225,6 +218,9 @@ Deno.serve(async (request) => {
       const minPurchase = Number(voucher.min_purchase || 0);
       if (minPurchase > 0 && unitPrice * quantity < minPurchase) {
         return Response.json({ error: `Voucher ini berlaku untuk belanja minimal Rp ${minPurchase.toLocaleString("id-ID")}` }, { status: 400, headers: corsHeaders });
+      }
+      if (String(voucher.source || "").startsWith("plus_") && !((product as any).plus_discount_eligible === true || (memberTier === "plusplus" && (product as any).ultimate_discount_eligible === true))) {
+        return Response.json({ error: "Voucher Membership berlaku untuk produk pilihan admin saja" }, { status: 400, headers: corsHeaders });
       }
       if (String(voucher.source || "").startsWith("plus_") && !isPlus) {
         return Response.json({ error: "Voucher ini hanya bisa dipakai selama Membership+ kamu aktif" }, { status: 400, headers: corsHeaders });
@@ -348,12 +344,11 @@ Deno.serve(async (request) => {
     }
 
     // Insert all transactions
-    const pricePerItem = Math.floor(totalPrice / quantity);
     const transactionRows = selectedTokens.map((token, idx) => ({
       visitor_id: visitorId,
       type: "purchase",
-      amount: idx === 0 ? totalPrice - pricePerItem * (quantity - 1) : pricePerItem,
-      description: `Beli ${product.title}${memberDiscountPerItem > 0 ? ` (👑 harga Premium Rp${unitPrice.toLocaleString()}/pcs)` : unitPrice < product.price ? ` (grosir Rp${unitPrice.toLocaleString()}/pcs)` : ""}${plusCut > 0 ? ` (💎 diskon Membership+ Rp${plusCut.toLocaleString("id-ID")})` : ""}${discountAmount > 0 ? ` (diskon Rp${discountAmount.toLocaleString()})` : ""}`,
+      amount: purchaseDebitPart(totalPrice, quantity, idx),
+      description: `Beli ${product.title}${memberDiscountPerItem > 0 ? ` (👑 harga Premium Rp${unitPrice.toLocaleString()}/pcs)` : unitPrice < product.price ? ` (grosir Rp${unitPrice.toLocaleString()}/pcs)` : ""}${plusCut > 0 ? ` (${memberTier === "plusplus" ? "🔱 Membership++" : memberTier === "plus" ? "💎 Membership+" : "👑 Membership"} diskon Rp${plusCut.toLocaleString("id-ID")})` : ""}${discountAmount > 0 ? ` (diskon Rp${discountAmount.toLocaleString()})` : ""}`,
       product_id: product.id,
       token_id: token.id,
     }));

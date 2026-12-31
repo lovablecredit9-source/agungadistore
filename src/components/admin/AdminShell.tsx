@@ -29,12 +29,12 @@ export const ADMIN_NAV: { title: string; items: AdminNavItem[] }[] = [
     { key: "diskon", label: "Diskon", icon: Tag, desc: "Voucher diskon per kategori." },
     { key: "tokens", label: "Token", icon: Ticket, desc: "Kelola token voucher produk." },
     { key: "claims", label: "Klaim", icon: Clock, desc: "Riwayat klaim token pengguna." },
-    { key: "storeprem", label: "Premium Toko", icon: Crown, desc: "Membership premium toko." },
+    { key: "storeprem", label: "Membership", icon: Crown, desc: "Membership premium toko." },
   ] },
   { title: "Finance", items: [
     { key: "saldo", label: "Saldo", icon: Wallet, desc: "Kelola saldo akun pengguna." },
     { key: "deposit", label: "Deposit", icon: ArrowUpCircle, desc: "Kelola dan verifikasi transaksi deposit." },
-    { key: "membership", label: "Membership", icon: Shield, desc: "Paket membership streak." },
+    { key: "membership", label: "Membership Streak", icon: Shield, desc: "Paket membership streak." },
   ] },
   { title: "Support", items: [
     { key: "tickets", label: "Tiket", icon: AlertCircle, desc: "Kelola bantuan dan laporan pengguna." },

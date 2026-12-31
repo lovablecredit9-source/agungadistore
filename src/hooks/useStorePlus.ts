@@ -11,7 +11,7 @@ export interface PlusConfig {
   giftbox_enabled: boolean; giftbox_credits: number; giftbox_gems: number; giftbox_storage_mb: number; giftbox_voucher_amount: number;
   gift_enabled: boolean;
 }
-export type MemberTier = "none" | "premium" | "plus";
+export type MemberTier = "none" | "premium" | "plus" | "plusplus";
 export interface PlusVoucher { code: string; amount: number; min_purchase: number; expires_at: string | null; used: boolean; expired: boolean; source: string }
 export interface PlusHistory { type: string; summary: string | null; at: string }
 export interface PlusState {
@@ -27,7 +27,7 @@ const EMPTY: PlusState = { tier: "none", plusExpiresAt: null, plusPlanName: null
 export function parsePlusState(raw: any): PlusState {
   if (!raw || typeof raw !== "object") return EMPTY;
   const info = raw.info || {};
-  const tier: MemberTier = info.tier === "plus" ? "plus" : info.tier === "premium" ? "premium" : "none";
+  const tier: MemberTier = info.tier === "plusplus" ? "plusplus" : info.tier === "plus" ? "plus" : info.tier === "premium" ? "premium" : "none";
   const c = raw.claims || {};
   return {
     tier, plusExpiresAt: info.plus_expires_at ?? null, plusPlanName: info.plus_plan_name ?? null, plusDaysLeft: Number(info.plus_days_left) || 0,
@@ -45,8 +45,10 @@ export function useStorePlus(visitorId: string | null | undefined) {
     setLoading(true);
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (supabase.rpc as any)("get_store_plus_state", { p_visitor_id: visitorId || "" });
-      if (!error) setState(parsePlusState(data));
+      const { data: info, error } = await (supabase.rpc as any)("get_store_plus_info", { p_visitor_id: visitorId || "" });
+      const tier = info?.tier === "plusplus" ? "plusplus" : info?.tier === "plus" ? "plus" : "premium";
+      const { data: config } = await (supabase.rpc as any)("get_store_membership_config", { p_tier: tier });
+      if (!error) setState(parsePlusState({ info, config }));
     } finally { setLoading(false); }
   }, [visitorId]);
 
@@ -58,7 +60,7 @@ export function useStorePlus(visitorId: string | null | undefined) {
     return () => { window.removeEventListener("refresh-store-premium", on); window.removeEventListener("balance-auth-changed", on); };
   }, [refresh]);
 
-  return { ...state, isPlus: state.tier === "plus", loading, refresh };
+  return { ...state, isPlus: state.tier === "plus" || state.tier === "plusplus", loading, refresh };
 }
 
 /** Tingkat member untuk daftar admin (tiket, chat). */
@@ -67,5 +69,5 @@ export async function fetchVisitorTier(visitorId: string): Promise<MemberTier> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (supabase.rpc as any)("get_store_plus_info", { p_visitor_id: visitorId });
   const t = (data as { tier?: string } | null)?.tier;
-  return t === "plus" ? "plus" : t === "premium" ? "premium" : "none";
+  return t === "plusplus" ? "plusplus" : t === "plus" ? "plus" : t === "premium" ? "premium" : "none";
 }

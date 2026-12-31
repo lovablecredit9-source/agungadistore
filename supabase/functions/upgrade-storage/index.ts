@@ -2,6 +2,7 @@
 // lewat RPC atomik purchase_music_storage (potong saldo + transaksi + storage + voucher dalam 1 transaksi DB).
 // Notifikasi Telegram dikirim SETELAH transaksi sukses via telegram-notify; kegagalannya tidak membatalkan pembelian.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 import { accountPinVisitorId, verifyAccountPin } from "../_shared/pin.ts";
 
 const corsHeaders = {
@@ -80,7 +81,10 @@ Deno.serve(async (request) => {
       if (w) visitorId = w.visitor_id;
     }
     if (!visitorId) visitorId = await accountPinVisitorId(admin, deviceId || claimedAccount);
-    const { data: wallet } = await admin.from("user_balances").select("id").eq("visitor_id", visitorId).maybeSingle();
+    const identity = await resolveWalletIdentity(request, admin, visitorId);
+    if (!identity.ok) return reply({ error: identity.error, needLogin: true }, identity.status);
+    visitorId = identity.visitorId;
+    const { data: wallet } = await admin.from("user_balances").select("id").eq("id", identity.walletId).maybeSingle();
     if (!wallet) return reply({ error: "Login akun saldo dulu di menu Saldo untuk membeli storage.", needLogin: true }, 403);
     if (!body.pin) return reply({ error: "PIN diperlukan", needPin: true }, 403);
     const pinErr = await verifyAccountPin(admin, visitorId, body.pin);

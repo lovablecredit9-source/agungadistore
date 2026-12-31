@@ -23,7 +23,7 @@ const ROWS: { toggle: BoolKey; label: string; hint: string; nums: { key: NumKey;
   { toggle: "priority_notif_enabled", label: "🔔 Notifikasi prioritas", hint: "Kirim notif saat Flash Sale khusus/early Premium dibuat", nums: [] },
 ];
 
-/** Pengaturan benefit Premium Toko — disimpan lewat RPC admin-only, dibaca ulang server saat transaksi. */
+/** Pengaturan benefit Membership — disimpan lewat RPC admin-only, dibaca ulang server saat transaksi. */
 export default function AdminPremiumBenefitsPanel() {
   const { toast } = useToast();
   const [cfg, setCfg] = useState<PremiumBenefitConfig>(DEFAULT_PREMIUM_CONFIG);
@@ -48,7 +48,7 @@ export default function AdminPremiumBenefitsPanel() {
       <CardContent className="space-y-3 p-4">
         <div>
           <p className="flex items-center gap-2 text-sm font-black"><Sparkles className="h-4 w-4 text-purple-500" /> Pengaturan Benefit Premium</p>
-          <p className="text-[11px] text-muted-foreground">Benefit yang OFF tampil "Segera tersedia" di user dan tidak diterapkan di server.</p>
+          <p className="text-[11px] text-muted-foreground">Manfaat yang OFF tidak ditampilkan sebagai aktif dan tidak diberikan server.</p>
         </div>
         {loading ? (
           <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />

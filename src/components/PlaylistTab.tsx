@@ -497,13 +497,14 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
   const [redeemCode, setRedeemCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
   const [redeemedStorages, setRedeemedStorages] = useState<{id: string; storage_mb: number; voucher_code: string; redeemed_at: string; expires_at: string | null}[]>([]);
+  const [membershipStorageMb, setMembershipStorageMb] = useState(0);
   // Compute active redeemed MB
   const activeRedeemedMb = useMemo(() => {
     const now = new Date();
     return redeemedStorages
       .filter(rs => !rs.expires_at || new Date(rs.expires_at) >= now)
-      .reduce((sum, rs) => sum + rs.storage_mb, 0);
-  }, [redeemedStorages]);
+      .reduce((sum, rs) => sum + rs.storage_mb, membershipStorageMb);
+  }, [redeemedStorages, membershipStorageMb]);
   // Discount code for upgrade
   const [upgradeDiscountCode, setUpgradeDiscountCode] = useState("");
   const [upgradeDiscountAmount, setUpgradeDiscountAmount] = useState(0);
@@ -593,9 +594,12 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
   useEffect(() => {
     const onStorageUpdated = () => fetchRedeemedStorages();
     const onAccount = () => { fetchRedeemedStorages(); checkPinExists(); };
+    const quotaTick = window.setInterval(onStorageUpdated, 60000);
+    window.addEventListener("focus", onStorageUpdated);
+    window.addEventListener("refresh-store-premium", onStorageUpdated);
     window.addEventListener("music-storage-updated", onStorageUpdated);
     window.addEventListener("balance-auth-changed", onAccount);
-    return () => { window.removeEventListener("music-storage-updated", onStorageUpdated); window.removeEventListener("balance-auth-changed", onAccount); };
+    return () => { window.clearInterval(quotaTick); window.removeEventListener("focus", onStorageUpdated); window.removeEventListener("refresh-store-premium", onStorageUpdated); window.removeEventListener("music-storage-updated", onStorageUpdated); window.removeEventListener("balance-auth-changed", onAccount); };
   }, []);
 
   async function fetchStoragePlans() {
@@ -644,6 +648,11 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
     const ids = [...new Set([visitorId, accountVisitorId()].filter(Boolean) as string[])];
     const { data } = await supabase.from("user_music_storage").select("*").in("visitor_id", ids).order("redeemed_at", { ascending: false });
     if (data) setRedeemedStorages(data as any[]);
+    const account = accountVisitorId();
+    if (account) {
+      const { data: member } = await supabase.functions.invoke("purchase-store-premium", { body: { action: "state", visitorId: account } });
+      setMembershipStorageMb(Number(member?.storage_bonus_mb) || 0);
+    } else setMembershipStorageMb(0);
   }
 
   async function redeemStorageVoucher() {

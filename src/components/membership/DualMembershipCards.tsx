@@ -32,7 +32,7 @@ function gemPerks(p: GemPlan) {
 
 interface Props { visitorId: string | null; onOpenGem: () => void }
 
-/** Two separate real memberships side by side: Gem (streak_membership_plans) and Premium Toko (store_premium_plans). */
+/** Two separate real memberships side by side: Gem (streak_membership_plans) and Membership (store_premium_plans). */
 export default function DualMembershipCards({ visitorId, onOpenGem }: Props) {
   const [gemPlans, setGemPlans] = useState<GemPlan[] | null>(null);
   const [storePlans, setStorePlans] = useState<StorePlan[] | null>(null);
@@ -81,7 +81,7 @@ export default function DualMembershipCards({ visitorId, onOpenGem }: Props) {
         <header className="flex items-center gap-2">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-amber-300 to-orange-500 text-primary-foreground shadow-lg"><Crown className="h-5 w-5" /></span>
           <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-black tracking-wider text-amber-100">PREMIUM TOKO</h3>
+            <h3 className="text-sm font-black tracking-wider text-amber-100">MEMBERSHIP</h3>
             <p className="text-[11px] text-foreground/60">Member VIP Agung Adi Store</p>
           </div>
           {premium.isPremium && <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[9px] font-black text-amber-950">AKTIF · {premium.daysLeft} hari</span>}
@@ -106,7 +106,7 @@ export default function DualMembershipCards({ visitorId, onOpenGem }: Props) {
           onClick={() => window.dispatchEvent(new CustomEvent("open-store-profile", { detail: { tab: "premium" } }))}
           className="mt-3 h-10 w-full bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-500 font-black text-amber-950"
         >
-          {premium.isPremium ? "Kelola Premium" : "Aktifkan Premium"}
+          {premium.isPremium ? "Kelola Membership" : "Aktifkan Membership"}
         </Button>
       </section>
     </div>

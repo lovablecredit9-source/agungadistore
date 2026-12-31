@@ -895,7 +895,7 @@ const Index = () => {
       const end = new Date(s.ends_at).getTime();
       if (end <= now) return false;
       // Aturan akses sama dengan server: all / premium_only / premium_early.
-      if (!flashAccessible(s.access_mode, s.starts_at, storePremium.isPremium, premiumCfg.flash_early_enabled ? flashEarlyMinutes(storePlus.isPlus ? "plus" : storePremium.isPremium ? "premium" : "none", premiumCfg.flash_early_minutes, storePlus.config?.flash_early_minutes ?? 0) : 0, now)) return false;
+      if (!flashAccessible(s.access_mode, s.starts_at, storePremium.isPremium, premiumCfg.flash_early_enabled ? flashEarlyMinutes(storePlus.tier, premiumCfg.flash_early_minutes, storePlus.config?.flash_early_minutes ?? 0, storePlus.config?.flash_early_minutes ?? 0) : 0, now)) return false;
       const remaining = (s.quota || 0) === 0 ? Infinity : Math.max(0, (s.quota || 0) - (s.sold || 0));
       return remaining > 0;
     });
@@ -5205,7 +5205,7 @@ const Index = () => {
                   date: "29 Desember 2026", version: "v3.5", isNew: true, isLaunch: true,
                   items: [
                     "🎆 Diskon Tahun Baru 50% - aktif otomatis tepat 1 Januari 2027 pukul 00:00 WIB selama 1 hari untuk semua pembelian kecuali produk admin",
-                    "💎 Diskon berlaku di Lucky Royale (semua spin, Mystery Box, Token Shop, Jam Hoki, Nyawa Premium), membership, Premium Toko, Fire Pass, Season Pass, Streak Pass, Premium Quest, Power Pack & Premium Anon Chat",
+                    "💎 Diskon berlaku di Lucky Royale (semua spin, Mystery Box, Token Shop, Jam Hoki, Nyawa Premium), Membership Streak, Membership Toko, Fire Pass, Season Pass, Streak Pass, Premium Quest, Power Pack & Premium Anon Chat",
                     "🛒 Juga berlaku untuk Gem, Kredit Game, Koin Streak, Auto-Klaim Streak, Streak Freeze, Paket Bundel, Storage Musik, slot akun/WA, Sewa Bot, Server Luck & Confess - termasuk lewat Bot Telegram/WhatsApp",
                     "🎰 Juga berlaku untuk game untung-untungan (Scratch Card, Lucky Draw, Slot, Lucky Wheel, Spin Wheel, Mystery Box, Faded Wheel, Roda Diskon) dan toko koin/gem (Streak Shop, Mystery Shop, Mega Shop, Event Shop, Flash Deal, Booster Poin)",
                     "🚫 Tidak ikut diskon: produk toko/admin & seller, tawaran lelang, taruhan PvP, hadiah Gem Confess dan serangan Boss Raid",
@@ -5333,7 +5333,7 @@ const Index = () => {
                     "📦 PWA install prompt dirombak - banner dengan benefit list & screenshot preview",
                     "🎨 Tema Custom Photo: wrapper transparan agar background foto user terlihat penuh",
                     "🎨 Glassmorphism .custom-bg dengan backdrop-blur 24px + saturate 180% ala Apple",
-                    "🏷️ Badge Premium Toko 👑 dengan animasi shine - tampil di chat, profil, dan komentar",
+                    "🏷️ Badge Membership 👑 dengan animasi shine - tampil di chat, profil, dan komentar",
                     "💬 Chat read receipts WhatsApp-style: ✓ abu-abu (terkirim), ✓✓ biru (dibaca)",
                     "🔔 Notifikasi Realtime untuk pembelian, chat, perubahan saldo, dan broadcast admin",
                     "📊 Response Rate admin dihitung real-time dari chat produk + tiket support gabungan",
@@ -5926,8 +5926,8 @@ const Index = () => {
                               <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black">MEMBER -{premiumCfg.member_discount_pct}%</span>
                             </div>
                           )}
-                          {storePlus.isPlus && storePlus.config && plusProductCut(selectedProduct.price, storePlus.config, { isPlus: true, eligible: (selectedProduct as any).plus_discount_eligible === true, isFlash: !!flashEff }) > 0 && (
-                            <p className="mt-1 text-[10px] font-bold text-violet-500">💎 Membership+: potongan {formatPrice(plusProductCut(selectedProduct.price, storePlus.config, { isPlus: true, eligible: true, isFlash: false }))} dihitung otomatis saat bayar</p>
+                          {storePlus.isPlus && storePlus.config && plusProductCut(selectedProduct.price, storePlus.config, { isPlus: true, eligible: (selectedProduct as any).plus_discount_eligible === true || (storePlus.tier === "plusplus" && (selectedProduct as any).ultimate_discount_eligible === true), isFlash: !!flashEff }) > 0 && (
+                            <p className="mt-1 text-[10px] font-bold text-violet-500">{storePlus.tier === "plusplus" ? "🔱 Membership++" : "💎 Membership+"}: potongan {formatPrice(plusProductCut(selectedProduct.price, storePlus.config, { isPlus: true, eligible: true, isFlash: false }))} dihitung otomatis saat bayar</p>
                           )}
                           {flashEff && (
                             <div className="flex items-center gap-2 mt-1">

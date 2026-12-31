@@ -41,6 +41,9 @@ export const ACCOUNT_STATUS_SUBJECT = "⚠️ Pemberitahuan Status Akun – AGUN
 
 /** Judul email pembelian mengikuti jenis produknya (dari jenis + keterangan transaksi). Urutan = prioritas. */
 const PURCHASE_CATEGORIES: Array<[RegExp, string, string, string]> = [
+  [/gift membership\+\+/i, "🎁 Gift Membership++ Berhasil Dikirim", "Gift Membership++ terkirim", "Gift Membership++"],
+  [/membership\+\+/i, "🔱 Membership++ Berhasil Diaktifkan", "Membership++ aktif", "Membership++"],
+  [/gift membership(?!\+)/i, "🎁 Gift Membership Berhasil Dikirim", "Gift Membership terkirim", "Gift Membership"],
   [/gift membership\+/i, "🎁 Gift Membership+ Berhasil Dikirim", "Gift Membership+ terkirim", "Gift Membership+"],
   [/membership\+/i, "💎 Membership+ Berhasil Diaktifkan", "Membership+ aktif", "Membership+"],
   [/fire.?pass/i, "🔥 Fire Pass Berhasil Diaktifkan", "Fire Pass aktif", "Fire Pass"],
@@ -82,8 +85,8 @@ export function txSpec(event: TxEvent, p: TxPayload): Spec | null {
       return S(c.subject, c.heading, "Pembayaran dengan saldo berhasil dan sudah tercatat di akun kamu.", "Berhasil", c.kind, "ok");
     }
     case "account_status": return { subject: ACCOUNT_STATUS_SUBJECT, heading: "Perubahan status akun", intro: "Kami ingin memberitahukan bahwa terdapat perubahan status pada akun kamu.", status: clean(p.status) || "Status akun berubah", kind: "Status akun", tone: /dibuka kembali|diaktifkan kembali/i.test(String(p.status)) ? "ok" : "bad" };
-    case "membership_gift_received": return S("🎁 Kamu Menerima Membership+", "Kamu menerima Membership+", "Seseorang menghadiahkan Membership+ untuk akun kamu. Membership sudah aktif dan manfaatnya bisa langsung dipakai.", "Aktif", "Gift Membership+", "ok");
-    case "membership_benefit": return S("🎁 Manfaat Membership+ Berhasil Diklaim", "Manfaat Membership+ diklaim", "Manfaat berikut sudah masuk ke akun kamu.", "Berhasil diklaim", "Manfaat Membership+", "ok");
+    case "membership_gift_received": { const tier = /membership\+\+/i.test(String(p.product)) ? "Membership++" : /membership\+/i.test(String(p.product)) ? "Membership+" : "Membership"; return S(`🎁 Kamu Menerima ${tier}`, `Kamu menerima ${tier}`, "Seseorang menghadiahkan membership untuk akun kamu. Masa aktif tier lain tetap aman.", "Aktif", `Gift ${tier}`, "ok"); }
+    case "membership_benefit": return S("🎁 Manfaat Membership Berhasil Diklaim", "Manfaat Membership diklaim", "Manfaat berikut sudah masuk ke akun kamu.", "Berhasil diklaim", "Manfaat Membership+", "ok");
     case "membership_expiring": return S("⏳ Membership Kamu Segera Berakhir", "Membership segera berakhir", "Masa aktif membership kamu hampir habis. Perpanjang supaya manfaatnya tidak terputus.", "Segera berakhir", "Membership toko", "wait");
     case "membership_expired": return S("⌛ Membership Kamu Sudah Berakhir", "Membership sudah berakhir", "Masa aktif membership kamu sudah habis. Saldo dan hadiah yang sudah kamu terima tetap aman.", "Berakhir", "Membership toko", "bad");
     case "balance_added": return S("💰 Saldo Berhasil Ditambahkan", "Saldo ditambahkan", "Saldo akun kamu ditambahkan oleh admin.", "Berhasil", "Penambahan saldo", "ok");

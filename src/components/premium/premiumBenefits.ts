@@ -1,5 +1,5 @@
 /**
- * Aturan benefit Premium Toko (murni, tanpa I/O).
+ * Aturan benefit Membership (murni, tanpa I/O).
  * Konfigurasi asli disimpan admin lewat `admin_set_store_premium_benefits`
  * dan selalu divalidasi ulang di server (purchase-with-balance, purchase-game-credits,
  * claim_daily_premium_voucher, claim_store_premium_reward, trigger tiket & flash sale).
@@ -10,6 +10,8 @@ export interface PremiumBenefitConfig {
   chat_priority: boolean;
   member_discount_enabled: boolean;
   member_discount_pct: number;
+  member_discount_max?: number;
+  member_discount_min_purchase?: number;
   flash_early_enabled: boolean;
   flash_early_minutes: number;
   game_credit_discount_enabled: boolean;
@@ -47,7 +49,7 @@ export const STATUS_LABEL: Record<BenefitStatus, string> = {
   active: "🟢 Aktif",
   locked: "🔒 Dikunci admin",
   membership: "🔒 Membership diperlukan",
-  soon: "🟡 Segera tersedia",
+  soon: "Nonaktif oleh admin",
 };
 
 const rp = (n: number) => "Rp " + Math.max(0, Math.round(n)).toLocaleString("id-ID");
@@ -57,9 +59,9 @@ export function buildBenefits(cfg: PremiumBenefitConfig, isPremium: boolean, isL
   const st = (enabled: boolean): BenefitStatus => (!enabled ? "soon" : isLocked ? "locked" : isPremium ? "active" : "membership");
   return [
     { key: "voucher", icon: "🎁", name: `Voucher ${rp(cfg.voucher_amount)}/hari`, desc: "1 voucher belanja setiap hari (reset 00:00 WIB, berlaku 24 jam).", status: st(cfg.voucher_enabled && cfg.voucher_amount > 0) },
-    { key: "chat", icon: "💬", name: "Chat Prioritas", desc: "Tiket kamu diberi label 👑 PREMIUM PRIORITY dan naik ke antrean atas admin.", status: st(cfg.chat_priority) },
+    { key: "chat", icon: "💬", name: "Chat Prioritas", desc: "Tiket kamu diberi label 👑 MEMBERSHIP PRIORITY dan naik ke antrean atas admin.", status: st(cfg.chat_priority) },
     { key: "look", icon: "✨", name: "Tampilan Premium", desc: "Kartu, glow, dan indikator premium di akun kamu.", status: st(true) },
-    { key: "badge", icon: "👑", name: "Badge Premium", desc: "Badge 👑 PREMIUM di profil dan toko.", status: st(true) },
+    { key: "badge", icon: "👑", name: "Badge Membership", desc: "Badge 👑 MEMBERSHIP di profil dan toko.", status: st(true) },
     { key: "discount", icon: "💰", name: `Member Price -${cfg.member_discount_pct}%`, desc: "Harga khusus member untuk produk toko admin (tidak digabung dengan Flash Sale).", status: st(cfg.member_discount_enabled && cfg.member_discount_pct > 0) },
     { key: "flash", icon: "⚡", name: `Flash Sale Early Access`, desc: `Akses Flash Sale tertentu ${cfg.flash_early_minutes} menit lebih awal + promo khusus Premium.`, status: st(cfg.flash_early_enabled) },
     { key: "notif", icon: "🔔", name: "Notifikasi Prioritas", desc: "Kabar Flash Sale khusus/early Premium langsung masuk notifikasi kamu.", status: st(cfg.priority_notif_enabled) },
@@ -71,9 +73,9 @@ export function buildBenefits(cfg: PremiumBenefitConfig, isPremium: boolean, isL
 
 /** Harga member untuk tampilan (server menghitung ulang dengan rumus sama). */
 export function memberPrice(price: number, cfg: PremiumBenefitConfig, isPremium: boolean, hasFlash = false): number {
-  if (!isPremium || hasFlash || !cfg.member_discount_enabled) return price;
+  if (!isPremium || hasFlash || !cfg.member_discount_enabled || price < (cfg.member_discount_min_purchase || 0)) return price;
   const pct = Math.max(0, Math.min(90, cfg.member_discount_pct || 0));
-  return price - Math.floor((price * pct) / 100);
+  return price - Math.min(cfg.member_discount_max || 10000, Math.floor((price * pct) / 100));
 }
 
 /** AKTIF / AKAN BERAKHIR (≤ 3 hari). */

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -9,12 +10,17 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import AdminPremiumBenefitsPanel from "@/components/premium/AdminPremiumBenefitsPanel";
 import AdminMembershipPlusPanel from "@/components/membership/AdminMembershipPlusPanel";
+import AdminMembershipUltimatePanel from "@/components/membership/AdminMembershipUltimatePanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { grantWindow, memberState, summarizeHistory, filterHistory, type MemberState } from "@/components/premium/premiumAdminLogic";
 import { Plus, Save, Trash2, Crown, Users, UserPlus, Loader2, Lock, Unlock, Clock, History, RotateCcw, Package, Sparkles, Search, Pencil, Wallet, ExternalLink } from "lucide-react";
 
 export default function AdminStorePremiumTab() {
   const { toast } = useToast();
+  const { data: serverReport } = useQuery({ queryKey: ["admin-membership-report"], queryFn: async () => {
+    const { data, error } = await supabase.rpc("admin_membership_report");
+    if (error) throw error; return data as any;
+  }});
   const [plans, setPlans] = useState<any[]>([]);
   const [editing, setEditing] = useState<any | null>(null);
   const [subs, setSubs] = useState<any[]>([]);
@@ -180,7 +186,7 @@ export default function AdminStorePremiumTab() {
       // Notifikasi ke user
       await (supabase.rpc as any)("create_notification", {
         p_visitor_id: u.visitor_id,
-        p_title: wasExtended ? "👑 Membership Premium Diperpanjang" : "👑 Membership Premium Aktif",
+        p_title: wasExtended ? "👑 Membership Diperpanjang" : "👑 Membership Aktif",
         p_message: `Admin menambahkan ${days} hari Premium. Aktif sampai ${expires.toLocaleDateString("id-ID")}. Klaim voucher Rp 2.000 setiap hari!`,
         p_type: "success",
         p_related_id: null,
@@ -313,6 +319,7 @@ export default function AdminStorePremiumTab() {
     { id: "paket", label: "Paket", Icon: Package, count: plans.length },
     { id: "manfaat", label: "Manfaat", Icon: Sparkles },
     { id: "plus", label: "Membership+", Icon: Crown },
+    { id: "ultimate", label: "Tiga Tier", Icon: Crown },
     { id: "manual", label: "Pemberian Manual", Icon: UserPlus },
     { id: "anggota", label: "Anggota Aktif", Icon: Users, count: subs.length },
     { id: "riwayat", label: "Riwayat", Icon: History, count: allHistory.length },
@@ -334,7 +341,7 @@ export default function AdminStorePremiumTab() {
           <div className="flex min-w-0 items-center gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-primary-foreground shadow-lg"><Crown className="h-5 w-5" /></span>
             <div className="min-w-0">
-              <p className="text-base font-black tracking-tight">Premium Store</p>
+              <p className="text-base font-black tracking-tight">Membership Toko</p>
               <p className="text-[11px] text-muted-foreground">Paket, manfaat, pemberian manual, anggota & riwayat dalam satu tempat.</p>
             </div>
           </div>
@@ -344,8 +351,8 @@ export default function AdminStorePremiumTab() {
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
-            { label: "Anggota aktif", value: subs.length.toLocaleString("id-ID"), sub: `${endingCount} segera berakhir · ${lockedCount} dikunci`, Icon: Users },
-            { label: "Pemasukan", value: rp(summary.revenue), sub: `${summary.paid} pembelian berbayar`, Icon: Wallet },
+            { label: "Anggota aktif", value: serverReport ? String(serverReport.tiers?.reduce((n: number,t: any)=>n+Number(t.active),0) || 0) : "—", sub: "Keanggotaan aktif seluruh tier", Icon: Users },
+            { label: "Pemasukan", value: serverReport ? rp(serverReport.tiers?.reduce((n: number,t: any)=>n+Number(t.revenue),0) || 0) : "—", sub: "Seluruh riwayat dari server", Icon: Wallet },
             { label: "Pemberian admin", value: summary.manual.toLocaleString("id-ID"), sub: "tanpa biaya", Icon: UserPlus },
             { label: "Paket aktif", value: `${plans.filter((p) => p.is_active).length}/${plans.length}`, sub: "dari daftar paket", Icon: Package },
           ].map(({ label, value, sub, Icon }) => (
@@ -380,7 +387,7 @@ export default function AdminStorePremiumTab() {
           {editing && (
             <Card className="border-amber-500/40"><CardContent className="space-y-3 p-4">
               <p className="text-sm font-black">{editing.id ? "Edit Paket" : "Paket Baru"}</p>
-              <div><Label>Nama Paket</Label><Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Premium 1 Bulan" /></div>
+              <div><Label>Nama Paket</Label><Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Membership 30 Hari" /></div>
               <div className="grid grid-cols-2 gap-2">
                 <div><Label>Durasi (hari)</Label><Input type="number" value={editing.duration_days} onChange={(e) => setEditing({ ...editing, duration_days: +e.target.value })} /></div>
                 <div><Label>Harga (Rp)</Label><Input type="number" value={editing.price} onChange={(e) => setEditing({ ...editing, price: +e.target.value })} /></div>
@@ -388,7 +395,7 @@ export default function AdminStorePremiumTab() {
               <div>
                 <Label>Tingkat</Label>
                 <div className="mt-1 grid grid-cols-2 gap-2">
-                  {[["premium", "👑 Premium Toko"], ["plus", "💎 Membership+"]].map(([v, l]) => (
+                  {[["premium", "👑 Membership"], ["plus", "💎 Membership+"], ["plusplus", "🔱 Membership++"]].map(([v, l]) => (
                     <button key={v} type="button" aria-pressed={(editing.tier || "premium") === v} onClick={() => setEditing({ ...editing, tier: v })}
                       className={`rounded-lg border-2 px-2 py-2 text-xs font-bold ${(editing.tier || "premium") === v ? "border-primary bg-primary/10" : "border-border"}`}>{l}</button>
                   ))}
@@ -412,7 +419,7 @@ export default function AdminStorePremiumTab() {
               return (
                 <div key={p.id} className={`relative flex min-w-0 flex-col rounded-2xl border p-3 ${p.is_active ? "border-amber-500/40 bg-gradient-to-br from-amber-500/10 to-transparent" : "bg-muted/30 opacity-70"}`}>
                   <div className="flex items-start justify-between gap-2">
-                    <p className="flex min-w-0 items-center gap-1 text-sm font-black"><span aria-hidden>{p.tier === "plus" ? "💎" : "👑"}</span><span className="truncate">{p.name}</span></p>
+                    <p className="flex min-w-0 items-center gap-1 text-sm font-black"><span aria-hidden>{p.tier === "plusplus" ? "🔱" : p.tier === "plus" ? "💎" : "👑"}</span><span className="truncate">{p.name}</span></p>
                     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-black ${p.is_active ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "border-border bg-muted text-muted-foreground"}`}>{p.is_active ? "AKTIF" : "NONAKTIF"}</span>
                   </div>
                   <p className="mt-2 text-xl font-black">{rp(p.price)}</p>
@@ -439,11 +446,13 @@ export default function AdminStorePremiumTab() {
           <AdminMembershipPlusPanel plans={plans} history={allHistory} nameMap={nameMap} />
         </TabsContent>
 
+        <TabsContent value="ultimate" className="mt-3"><AdminMembershipUltimatePanel /></TabsContent>
+
         <TabsContent value="manual" className="mt-3">
           <div className="grid gap-3 lg:grid-cols-2">
             <Card className="border-amber-500/30">
               <CardContent className="space-y-3 p-4">
-                <p className="flex items-center gap-1.5 text-sm font-black"><UserPlus className="h-4 w-4 text-amber-500" /> Membership Premium Toko</p>
+                <p className="flex items-center gap-1.5 text-sm font-black"><UserPlus className="h-4 w-4 text-amber-500" /> Membership Membership</p>
                 <p className="text-[11px] text-muted-foreground">Jika user masih aktif, hari baru disambung setelah masa aktif berakhir. Tercatat di Riwayat sebagai pemberian admin (Rp 0).</p>
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-2"><Label className="text-[11px]">Username</Label><Input value={grantUsername} onChange={(e) => setGrantUsername(e.target.value)} placeholder="username user" /></div>
@@ -455,7 +464,7 @@ export default function AdminStorePremiumTab() {
                   ))}
                 </div>
                 <Button onClick={grantPremium} disabled={granting} className="w-full">
-                  {granting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Crown className="mr-1 h-4 w-4" />} Aktifkan Premium
+                  {granting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Crown className="mr-1 h-4 w-4" />} Aktifkan Membership
                 </Button>
               </CardContent>
             </Card>
@@ -467,7 +476,7 @@ export default function AdminStorePremiumTab() {
                 <div><Label className="text-[11px]">Username</Label><Input value={questUsername} onChange={(e) => setQuestUsername(e.target.value)} placeholder="username user" /></div>
                 {durationGrid([["Hari", questD, setQuestD], ["Jam", questH, setQuestH], ["Menit", questM, setQuestM], ["Detik", questS, setQuestS]])}
                 <Button onClick={grantPremiumQuest} disabled={grantingQuest} className="w-full">
-                  {grantingQuest ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Crown className="mr-1 h-4 w-4" />} Aktifkan Premium Quest
+                  {grantingQuest ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Crown className="mr-1 h-4 w-4" />} Aktifkan Membership Quest
                 </Button>
               </CardContent>
             </Card>
@@ -516,7 +525,7 @@ export default function AdminStorePremiumTab() {
         <TabsContent value="riwayat" className="mt-3 space-y-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-black">Riwayat Premium Toko</p>
+              <p className="text-sm font-black">Riwayat Membership</p>
               <div className="flex gap-1 rounded-lg bg-muted/60 p-0.5">
                 {([["all", `Semua ${summary.total}`], ["paid", `Berbayar ${summary.paid}`], ["manual", `Admin ${summary.manual}`]] as const).map(([k, l]) => (
                   <button key={k} type="button" onClick={() => setHistoryKind(k)} className={`rounded-md px-2.5 py-1 text-[10px] font-black ${historyKind === k ? "bg-card shadow" : "text-muted-foreground"}`}>{l}</button>
