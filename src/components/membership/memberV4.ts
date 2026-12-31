@@ -100,3 +100,9 @@ export function exclusiveHistory(s: MembershipState | undefined | null): History
 /** Sisa kuota sebuah perk pada periode berjalan. */
 export const perkLeft = (s: MembershipState | undefined | null, kind: "skip_quest" | "luck_x8"): number =>
   (s?.v4?.perks || []).filter((p) => p.kind === kind).reduce((n, p) => n + Math.max(0, p.granted - p.used), 0);
+
+/** Voucher milik akun yang ditawarkan saat membeli paket seharga `price`. Keputusan akhir tetap di server (store_membership_price). */
+export function usableMemberVouchers(vouchers: MembershipState["vouchers"] | undefined | null, price: number, now = Date.now()): MembershipState["vouchers"] {
+  return (vouchers || []).filter((v) => v.used_count < v.max_uses && (!v.expires_at || new Date(v.expires_at).getTime() > now)
+    && v.source !== "lucky_spin" && !v.source.startsWith("plus_") && price >= (Number(v.min_purchase) || 0));
+}

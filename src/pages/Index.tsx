@@ -1,3 +1,4 @@
+import { appliedVoucherCode, voucherRejectReason } from "@/lib/voucherCheckout";
 import PremiumDepositModal from "@/components/deposit/PremiumDepositModal";
 import ShopProductCard from "@/components/shop/ShopProductCard";
 import { depositStatusMeta, bonusForApprovedDeposit } from "@/components/deposit/depositLogic";
@@ -1293,11 +1294,7 @@ const Index = () => {
       const msg = data?.error || (error ? await readFnError(error) : "");
       if (msg || !data?.quote) {
         setDiscountInfo(null);
-        setDiscountError(/expired|kedaluwarsa/i.test(msg) ? "Voucher sudah kedaluwarsa"
-          : /habis dipakai/i.test(msg) ? "Voucher sudah habis dipakai"
-          : /bukan milik|tidak berlaku/i.test(msg) ? "Voucher tidak berlaku untuk produk ini"
-          : /tidak valid/i.test(msg) ? "Kode voucher tidak valid"
-          : "Gagal memeriksa voucher. Coba lagi.");
+        setDiscountError(voucherRejectReason(msg));
       } else if (!data.discount_amount) {
         setDiscountInfo(null); setDiscountError("Kode voucher tidak valid");
       } else {
@@ -1670,7 +1667,8 @@ const Index = () => {
   }
 
   function attemptBuy(product: Product, quantity = 1) {
-    const dc = discountCode.trim();
+    // Hanya voucher yang sudah diterapkan (diperiksa server) yang ikut dibayar; kode yang ditolak atau belum diperiksa tidak menggagalkan pembelian.
+    const dc = appliedVoucherCode(discountInfo);
     if (hasPin) {
       setPendingPurchase({ product, quantity, discountCode: dc });
       setPinVerifyInput("");
@@ -6017,7 +6015,7 @@ const Index = () => {
                     return <>
                       <button
                         disabled={!userBalance || spendableStoreBalance < effPrice || selectedProduct.stock <= 0}
-                        onClick={() => { setBuyProduct(selectedProduct); setBuyQuantity(1); setShowBuySaldo(true); }}
+                        onClick={() => { setBuyProduct(selectedProduct); setBuyQuantity(1); setDiscountInfo(null); setDiscountError(""); setShowBuySaldo(true); }}
                         className="group relative overflow-hidden h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 disabled:opacity-40 disabled:pointer-events-none active:scale-95 transition-all flex flex-col items-center justify-center gap-0.5 shadow-lg shadow-orange-500/30">
                         <div className="absolute inset-0 bg-gradient-to-br from-white/0 to-white/0 group-hover:from-white/20 group-hover:to-transparent transition-colors" />
                         <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/30 to-transparent" />

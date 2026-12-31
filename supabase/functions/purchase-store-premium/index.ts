@@ -3,7 +3,6 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { z } from "npm:zod@3.25.76";
 import { resolveWalletIdentity } from "../_shared/wallet-identity.ts";
 import { accountPinVisitorId, verifyAccountPin } from "../_shared/pin.ts";
-import { applyEventDiscount, getEventDiscountPct } from "../_shared/event-discount.ts";
 import { extendWindow, tierLabel, type Tier } from "../_shared/store-membership.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: corsHeaders });
@@ -116,16 +115,13 @@ Deno.serve(async (req) => {
       recipient = r;
     }
     if (body.quoteOnly) {
-      const eventPct = await getEventDiscountPct(admin);
-      let cut = applyEventDiscount(plan.price, eventPct).cut;
-      if (body.voucherCode?.trim()) {
-        const { data: v } = await admin.from("discount_vouchers").select("*").eq("code", body.voucherCode.trim().toUpperCase()).eq("source", "membership_discount").maybeSingle();
-        if (!v || !v.is_active || v.used_count >= v.max_uses || (v.expires_at && new Date(v.expires_at).getTime() < Date.now()) || (v.visitor_id !== buyer.visitor_id && v.user_balance_id !== buyer.id) || plan.price < Number(v.min_purchase || 0)) return reply({ error: errors.VOUCHER_INVALID }, 400);
-        cut = Math.max(cut, Math.min(plan.price, Number(v.discount_amount)));
-      }
+      // Harga dan voucher dihitung oleh aturan yang sama dengan saat membayar (store_membership_price).
+      const { data: price, error: priceErr } = await admin.rpc("store_membership_price", { p_buyer: buyer.id, p_plan: plan.id, p_voucher: body.voucherCode?.trim() || null });
+      if (priceErr) throw priceErr;
+      if (!price?.ok) return reply({ error: price?.reason || errors[price?.code] || errors.VOUCHER_INVALID, voucherError: price?.code === "VOUCHER_INVALID" }, 400);
       const { data: last } = await admin.from("store_premium_subscriptions").select("expires_at").eq("user_balance_id", recipient.id).eq("tier", tier).eq("is_active", true).gt("expires_at", new Date().toISOString()).order("expires_at", { ascending: false }).limit(1).maybeSingle();
       const win = extendWindow(last?.expires_at || null, plan.duration_days);
-      return reply({ quote: true, tier, plan_name: plan.name, duration_days: plan.duration_days, final_price: plan.price - cut, discount: cut, expires_at: win.expiresAt, renewal: win.renewal, recipient: recipient.username, note: "Masa aktif tier lain tetap utuh. Tier tertinggi aktif menentukan manfaat; tidak ada klaim ganda." });
+      return reply({ quote: true, tier, plan_name: plan.name, duration_days: plan.duration_days, price: price.price, final_price: price.final, discount: price.cut, voucher_used: price.voucher_used === true, voucher_note: price.voucher_note || null, expires_at: win.expiresAt, renewal: win.renewal, recipient: recipient.username, note: "Masa aktif tier lain tetap utuh. Tier tertinggi aktif menentukan manfaat; tidak ada klaim ganda." });
     }
     if (!body.pin) return reply({ needPin: true, error: "Masukkan PIN pembeli untuk membayar." });
     const pinErr = await verifyAccountPin(admin, buyer.visitor_id, body.pin);
@@ -138,7 +134,9 @@ Deno.serve(async (req) => {
   } catch (e) {
     const msg = String((e as { message?: string })?.message || "");
     const known = Object.keys(errors).find((k) => msg.includes(k));
+    // Alasan penolakan voucher dikirim database sebagai "VOUCHER_INVALID|alasan".
+    const reason = known === "VOUCHER_INVALID" ? msg.split("VOUCHER_INVALID|")[1]?.trim() : "";
     console.error("purchase-store-premium", known || msg);
-    return reply({ error: known ? errors[known] : "Permintaan gagal diproses. Saldo dan hak membership tidak berubah." }, known ? 400 : 500);
+    return reply({ error: reason || (known ? errors[known] : "Permintaan gagal diproses. Saldo dan hak membership tidak berubah."), voucherError: known === "VOUCHER_INVALID" }, known ? 400 : 500);
   }
 });

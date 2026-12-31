@@ -1,4 +1,11 @@
 # Seller Center roadmap
+## Voucher di semua pembelian (31 Des 2026)
+- [x] Membership: voucher milik akun diterima, alasan penolakan jelas, bisa lanjut tanpa voucher; harga "Periksa harga" = harga yang dipotong (termasuk saat event). Diuji ke server dan di layar ponsel dengan akun uji.
+- [x] Produk toko dan Sewa Bot: kode yang ditolak atau belum diterapkan tidak lagi ikut dibayar; alasan penolakan dari server ditampilkan.
+- [x] Sudah benar dan diuji ke server: Kredit Game, Paket Streak, Storage Musik, Bundel, Gems, Koin Streak, Streak Freeze, Membership Streak, Confess (harga).
+- [ ] Checkout toko penjual: kode yang diketik tetap diperiksa saat bayar (kode penjual bisa bersifat pribadi); bila ditolak pembeli harus menghapus kodenya sendiri.
+- [ ] Belum diuji bayar sampai selesai: produk toko (semua stok 0), Server Luck, Fire Pass, Lucky Draw, Anon Chat Premium, Power Pack, Bot WA, slot WA, Lucky Royale dengan voucher.
+- [ ] Menunggu jawaban owner: jenis voucher yang boleh untuk Membership (sementara: voucher milik akun sendiri).
 ## Membership V4 + New Year Sale 2027 (31 Des 2026)
 - [x] Harga Membership 30/90/180 hari; bonus harian & bulanan otomatis dengan catatan anti-ganda; Fire Pass, Anon Chat, Storage 5/20 GB, tiket Lucky Draw, kupon Server Luck x8, Streak Protector, Skip Quest mingguan; bonus deposit 30/50% dengan batas; diskon top-up 25/50%; efek nama; Riwayat Eksklusif; Bonus Storage.
 - [x] Event 3 hari WIB 99/50/20% dengan batas potongan admin; voucher Rp2.000, Storage 20 GB, Membership+ gratis 10 akun pertama; halaman Event; pantauan admin. Diuji dengan akun uji (uji dibatalkan, tanpa data tersisa).

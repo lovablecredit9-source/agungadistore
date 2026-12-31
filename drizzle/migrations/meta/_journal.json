@@ -351,6 +351,20 @@
       "when": 1798698679364,
       "tag": "0049_deposit_one_approval_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798702540490,
+      "tag": "0050_membership_voucher_one_rule",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798702730454,
+      "tag": "0051_membership_voucher_lookup_fix",
+      "breakpoints": true
     }
   ]
 }

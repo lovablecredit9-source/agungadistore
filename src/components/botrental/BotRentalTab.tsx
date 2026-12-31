@@ -1,3 +1,4 @@
+import { payableVoucher } from "@/lib/voucherCheckout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Copy, Loader2, Plus, Server, Upload, Play, Square, RotateCcw, Trash2, FileText, Pencil, AlertTriangle, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -197,7 +198,8 @@ function CheckoutDialog({ visitorId, checkout, balance, slotPrice, onClose, onDo
     if (busy) return;
     if (!/^\d{6}$/.test(pin)) return setErr({ msg: "PIN harus 6 digit" });
     setBusy(true); setErr(null);
-    const r = await botApi<any>({ action: "purchase", visitorId, ...params, voucher: applied || null, pin, requestId: reqId.current });
+    // Voucher yang ditolak server tidak ikut dikirim, supaya pembayaran tetap berjalan dengan harga yang tampil.
+    const r = await botApi<any>({ action: "purchase", visitorId, ...params, voucher: payableVoucher(applied, quote?.voucher_error), pin, requestId: reqId.current });
     setBusy(false);
     if (r.error) return setErr({ msg: r.error, insufficient: r.code === "insufficient" });
     toast({ title: "✅ Pembayaran berhasil", description: `ID ${r.transaction_id}` });
@@ -224,7 +226,7 @@ function CheckoutDialog({ visitorId, checkout, balance, slotPrice, onClose, onDo
             <Input value={voucher} onChange={(e) => setVoucher(e.target.value.toUpperCase())} placeholder="Kode voucher" className="h-8 text-xs" />
             <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setApplied(voucher.trim())}>Pakai</Button>
           </div>
-          {applied && quote?.voucher_error && <p className="text-xs text-destructive">{quote.voucher_error}</p>}
+          {applied && quote?.voucher_error && <p role="alert" className="text-xs text-destructive">{quote.voucher_error}. Pembayaran dilanjutkan tanpa voucher.</p>}
           <Row k="Diskon" v={quote?.discount ? `-${rupiah(quote.discount)}` : "-"} />
           <Row k="Total" v={rupiah(total)} bold />
           <Row k="Saldo" v={rupiah(quote?.balance ?? balance)} />

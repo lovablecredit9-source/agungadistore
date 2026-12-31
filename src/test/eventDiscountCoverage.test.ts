@@ -12,7 +12,7 @@ const MUST_USE_EVENT = [
   "faded-wheel", "discount-spin", "mystery-shop", "point-booster", "streak-mega-shop", "streak-shop-extras",
   "streak-shop-redeem", "streak-event-shop", "streak-expansion", "flash-deal-purchase", "streak-flash-sale", "auto-engagement",
   // jalur Saldo yang sudah ada sebelumnya
-  "gem-purchase", "purchase-membership", "purchase-store-premium", "purchase-streak-coins", "luck-royale-nyawa",
+  "gem-purchase", "purchase-membership", "purchase-streak-coins", "luck-royale-nyawa",
 ];
 
 // Sengaja tidak didiskon: nominal ditentukan pengguna atau bukan pembelian
@@ -25,6 +25,14 @@ describe("diskon event global: cakupan jalur bayar", () => {
     const src = read(fn);
     expect(src).toMatch(/event-discount\.ts/);
     expect(src).toMatch(/getEventDiscountPct|getActiveEvent/);
+  });
+
+  it("purchase-store-premium memakai satu aturan harga database untuk periksa harga dan bayar", () => {
+    const src = read("purchase-store-premium");
+    // store_membership_price menghitung diskon event + voucher; store_membership_purchase memanggil aturan yang sama.
+    expect(src).toMatch(/rpc\("store_membership_price"/);
+    expect(src).toMatch(/rpc\("store_membership_purchase"/);
+    expect(src).not.toMatch(/applyEventDiscount/);
   });
 
   it.each(MUST_NOT_USE_EVENT)("%s tetap tanpa diskon event", (fn) => {

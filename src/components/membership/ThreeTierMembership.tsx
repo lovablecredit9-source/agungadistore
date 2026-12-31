@@ -10,43 +10,48 @@ import { useStoreMembership, STORE_TIERS, STORE_NAMES, type StoreTier, type Memb
 import { formatRp } from "./plusBenefits";
 import { Check, Gift, Loader2, X, Copy } from "lucide-react";
 import { BenefitCategories, ExclusiveHistory, MyMemberPanel, StorageBonusPanel } from "./MembershipV4Panels";
-import { cardHighlights, TIER_TAG } from "./memberV4";
+import { cardHighlights, TIER_TAG, usableMemberVouchers } from "./memberV4";
 const icons: Record<StoreTier, string> = { premium: "👑", plus: "💎", plusplus: "🔱" };
 const accents: Record<StoreTier, string> = { premium: "border-violet-500/50 from-blue-500/15 to-violet-500/10", plus: "border-cyan-500/60 from-cyan-500/15 to-violet-500/15", plusplus: "border-amber-500/70 from-amber-500/20 to-violet-500/15" };
 const date = (iso: string | null) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " WIB" : "—";
 interface Props { visitorId: string | null; onLoginRequired: () => void }
 interface Recipient { id: string; username: string; tier: string; expires_at: string | null }
-interface Quote { plan_name: string; duration_days: number; final_price: number; expires_at: string; recipient: string; note: string; renewal: boolean }
+interface Quote { plan_name: string; duration_days: number; price?: number; final_price: number; discount?: number; voucher_used?: boolean; voucher_note?: string | null; expires_at: string; recipient: string; note: string; renewal: boolean }
+type FlowError = Error & { voucherError?: boolean };
 export default function ThreeTierMembership({ visitorId, onLoginRequired }: Props) {
   const { catalogue, state } = useStoreMembership(visitorId);
   const { toast } = useToast(); const qc = useQueryClient();
   const [selected, setSelected] = useState<Partial<Record<StoreTier, string>>>({});
   const [checkout, setCheckout] = useState<{ plan: MembershipPlan; gift: boolean } | null>(null);
   const [username, setUsername] = useState(""); const [recipient, setRecipient] = useState<Recipient | null>(null);
-  const [voucher, setVoucher] = useState(""); const [quote, setQuote] = useState<Quote | null>(null); const [receipt, setReceipt] = useState<string | null>(null);
+  const [voucher, setVoucher] = useState(""); const [voucherErr, setVoucherErr] = useState(""); const [quote, setQuote] = useState<Quote | null>(null); const [receipt, setReceipt] = useState<string | null>(null);
   const requestId = useRef(crypto.randomUUID());
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["store-membership-state"] }); window.dispatchEvent(new Event("refresh-store-premium")); window.dispatchEvent(new Event("balance-updated")); window.dispatchEvent(new Event("game-credits-updated")); window.dispatchEvent(new Event("music-storage-updated")); };
   const fail = (e: Error) => toast({ title: "Tidak bisa diproses", description: e.message, variant: "destructive" });
+  // Voucher yang ditolak tidak menghentikan pembelian: alasannya tampil di bawah kolom voucher dan pembeli bisa lanjut tanpa voucher.
+  const failCheckout = (e: FlowError) => { if (e.voucherError) { setQuote(null); setVoucherErr(e.message); } else fail(e); };
   const call = async (body: Record<string, unknown>) => {
-    const { data, error } = await supabase.functions.invoke("purchase-store-premium", { body: { visitorId, ...body } });
-    if (error || data?.error) { let message = data?.error || error?.message; try { if (error && (error as any).context) message = (await (error as any).context.clone().json()).error || message; } catch {} throw new Error(message || "Koneksi bermasalah"); }
+    const res = await supabase.functions.invoke("purchase-store-premium", { body: { visitorId, ...body } });
+    let data = res.data; const error = res.error;
+    if (error || data?.error) { let message = data?.error || error?.message; try { if (error && (error as any).context) { const b = await (error as any).context.clone().json(); message = b.error || message; if (b.voucherError) data = { ...(data || {}), voucherError: true }; } } catch {} throw Object.assign(new Error(message || "Koneksi bermasalah"), { voucherError: !!data?.voucherError || /voucher/i.test(String(message || "")) }) as FlowError; }
     return data;
   };
   const lookup = useMutation({ mutationFn: () => call({ action: "gift_lookup", query: username }), onSuccess: (data) => { if (!data.found) return fail(new Error("Username tidak ditemukan")); setRecipient(data.recipient); setQuote(null); }, onError: fail });
-  const pricing = useMutation({ mutationFn: () => call({ planId: checkout!.plan.id, quoteOnly: true, voucherCode: voucher, ...(checkout!.gift ? { giftUsername: recipient!.username, confirmedRecipientId: recipient!.id } : {}) }), onSuccess: setQuote, onError: fail });
+  const pricing = useMutation({ mutationFn: (code: string) => call({ planId: checkout!.plan.id, quoteOnly: true, voucherCode: code.trim(), ...(checkout!.gift ? { giftUsername: recipient!.username, confirmedRecipientId: recipient!.id } : {}) }), onSuccess: (q) => { setVoucherErr(""); setQuote(q); }, onError: failCheckout });
   const payment = useMutation({ mutationFn: async () => {
-    const { data, error } = await invokeWithPin("purchase-store-premium", { visitorId, planId: checkout!.plan.id, requestId: requestId.current, expectedPrice: quote!.final_price, voucherCode: voucher, ...(checkout!.gift ? { giftUsername: recipient!.username, confirmedRecipientId: recipient!.id } : {}) });
-    if (error || data?.error || !data?.success) throw new Error(data?.error || error?.message || "Transaksi belum berhasil"); return data;
-  }, onSuccess: (data) => { setReceipt(`${data.gift ? "Gift untuk @" + data.recipient : STORE_NAMES[data.tier as StoreTier] + " aktif"} · ${data.plan_name} · ${formatRp(data.price_paid)} · #${data.trx_id || "—"} · sampai ${date(data.expires_at)}`); setCheckout(null); refresh(); }, onError: fail });
+    const { data, error } = await invokeWithPin("purchase-store-premium", { visitorId, planId: checkout!.plan.id, requestId: requestId.current, expectedPrice: quote!.final_price, voucherCode: voucher.trim(), ...(checkout!.gift ? { giftUsername: recipient!.username, confirmedRecipientId: recipient!.id } : {}) });
+    if (error || data?.error || !data?.success) throw Object.assign(new Error(data?.error || error?.message || "Transaksi belum berhasil"), { voucherError: !!data?.voucherError }) as FlowError; return data;
+  }, onSuccess: (data) => { setReceipt(`${data.gift ? "Gift untuk @" + data.recipient : STORE_NAMES[data.tier as StoreTier] + " aktif"} · ${data.plan_name} · ${formatRp(data.price_paid)} · #${data.trx_id || "—"} · sampai ${date(data.expires_at)}`); setCheckout(null); refresh(); }, onError: failCheckout });
   const effect = useMutation({ mutationFn: (off: boolean) => call({ action: "set_effect", effectOff: off }), onSuccess: (d) => { toast({ title: d.effect_off ? "Efek dinonaktifkan" : "Efek diaktifkan" }); refresh(); }, onError: fail });
   const claim = useMutation({ mutationFn: (kind: string) => call({ action: "claim", kind }), onSuccess: (data) => { if (!data.ok) return fail(new Error(data.error)); toast({ title: "Manfaat diterima", description: data.summary }); refresh(); }, onError: fail });
   const open = (plan: MembershipPlan, gift: boolean) => {
-    if (!visitorId) return onLoginRequired(); requestId.current = crypto.randomUUID(); setCheckout({ plan, gift }); setRecipient(null); setUsername(""); setVoucher(""); setQuote(null);
+    if (!visitorId) return onLoginRequired(); requestId.current = crypto.randomUUID(); setCheckout({ plan, gift }); setRecipient(null); setUsername(""); setVoucher(""); setVoucherErr(""); setQuote(null);
   };
   if (catalogue.isPending) return <p role="status" className="py-8 text-center text-sm">Memuat paket Membership…</p>;
   if (catalogue.isError || !catalogue.data) return <div className="rounded-xl border p-4 text-sm">Paket tidak bisa dimuat. <Button variant="outline" onClick={() => catalogue.refetch()}>Coba lagi</Button></div>;
   const { plans, configs } = catalogue.data;
   const active = state.data?.info.tier || "none";
+  const myVouchers = checkout ? usableMemberVouchers(state.data?.vouchers, checkout.plan.price) : [];
   const c = configs[active === "none" ? "premium" : active];
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
   const nowDate = new Date(today + "T00:00:00Z"); const day = nowDate.getUTCDay(); nowDate.setUTCDate(nowDate.getUTCDate() - ((day + 6) % 7)); const week = nowDate.toISOString().slice(0, 10); const month = today.slice(0, 7) + "-01";
@@ -83,8 +88,10 @@ export default function ThreeTierMembership({ visitorId, onLoginRequired }: Prop
     {visitorId && <ExclusiveHistory state={state.data} />}
     {checkout && <div className="fixed inset-0 z-[150] flex items-center justify-center bg-background/85 p-4 backdrop-blur-sm"><div role="dialog" aria-modal="true" aria-label={checkout.gift ? "Gift Membership" : "Konfirmasi Membership"} className="max-h-[85dvh] w-full max-w-sm space-y-3 overflow-y-auto rounded-2xl border bg-card p-4 shadow-xl"><div className="flex justify-between gap-2"><h3 className="text-base font-black">{checkout.gift ? "🎁 Gift " : "Beli "}{STORE_NAMES[checkout.plan.tier]}</h3><Button size="icon" variant="ghost" aria-label="Tutup konfirmasi" disabled={payment.isPending} onClick={() => setCheckout(null)}><X className="h-4 w-4" /></Button></div><p className="text-sm font-bold">{checkout.plan.name} · {checkout.plan.duration_days} hari</p>
       {checkout.gift && <><label className="block text-xs font-bold" htmlFor="member-recipient">Username akun saldo penerima</label><Input id="member-recipient" value={username} maxLength={64} onChange={(e) => { setUsername(e.target.value); setRecipient(null); setQuote(null); }} placeholder="Contoh: username teman" /><Button variant="outline" onClick={() => lookup.mutate()} disabled={username.trim().length < 3 || lookup.isPending} className="w-full">{lookup.isPending ? "Mencari…" : "Cari penerima"}</Button>{recipient && <p className="rounded-xl border border-primary/40 p-3 text-xs leading-relaxed"><b>@{recipient.username}</b> · akun saldo terverifikasi. {recipient.expires_at ? `Tier aktif sampai ${date(recipient.expires_at)}.` : "Belum ada membership aktif."}</p>}</>}
-      <label className="block text-xs" htmlFor="member-voucher">Voucher pembelian membership (opsional)</label><Input id="member-voucher" value={voucher} onChange={(e) => { setVoucher(e.target.value); setQuote(null); }} maxLength={64} />
-      {!quote ? <Button className="w-full" disabled={(checkout.gift && !recipient) || pricing.isPending} onClick={() => pricing.mutate()}>{pricing.isPending ? "Menghitung…" : "Periksa harga & masa aktif"}</Button> : <><div className="rounded-xl bg-primary/10 p-3"><p className="text-2xl font-black">{formatRp(quote.final_price)}</p><p className="mt-1 text-xs">{checkout.gift ? `Untuk @${quote.recipient}` : "Untuk akun sendiri"} · aktif sampai {date(quote.expires_at)}</p><p className="mt-2 text-xs leading-relaxed text-muted-foreground">{quote.note}</p></div><Button className="min-h-11 w-full" disabled={payment.isPending} onClick={() => payment.mutate()}>{payment.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : checkout.gift ? `Konfirmasi gift ke @${quote.recipient}` : "Konfirmasi & Bayar dengan PIN"}</Button></>}
+      <label className="block text-xs" htmlFor="member-voucher">Voucher pembelian membership (opsional)</label><Input id="member-voucher" name="member-voucher-code" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="Kosongkan bila tidak punya" value={voucher} onChange={(e) => { setVoucher(e.target.value.toUpperCase()); setVoucherErr(""); setQuote(null); }} maxLength={64} />
+      {myVouchers.length > 0 && <div className="flex flex-wrap gap-1.5" aria-label="Voucher milik saya">{myVouchers.map((v) => <button key={v.code} type="button" onClick={() => { setVoucher(v.code); setVoucherErr(""); setQuote(null); }} className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${voucher.trim() === v.code ? "border-primary bg-primary/15" : "border-border"}`}>{formatRp(v.discount_amount)} · {v.code}</button>)}</div>}
+      {voucherErr && <div role="alert" className="rounded-xl border border-destructive/50 bg-destructive/10 p-3 text-xs leading-relaxed"><p className="font-bold text-destructive">Voucher tidak bisa dipakai</p><p className="mt-1">{voucherErr}</p><Button variant="outline" className="mt-2 min-h-10 w-full text-xs" disabled={pricing.isPending} onClick={() => { setVoucher(""); setVoucherErr(""); pricing.mutate(""); }}>Lanjut tanpa voucher</Button></div>}
+      {!quote ? <Button className="w-full" disabled={(checkout.gift && !recipient) || pricing.isPending} onClick={() => pricing.mutate(voucher)}>{pricing.isPending ? "Menghitung…" : "Periksa harga & masa aktif"}</Button> : <><div className="rounded-xl bg-primary/10 p-3"><p className="text-2xl font-black">{formatRp(quote.final_price)}{!!quote.discount && quote.price != null && <span className="ml-2 text-xs font-normal text-muted-foreground line-through">{formatRp(quote.price)}</span>}</p>{quote.voucher_note && <p className="mt-1 text-xs font-bold">{quote.voucher_note}</p>}<p className="mt-1 text-xs">{checkout.gift ? `Untuk @${quote.recipient}` : "Untuk akun sendiri"} · aktif sampai {date(quote.expires_at)}</p><p className="mt-2 text-xs leading-relaxed text-muted-foreground">{quote.note}</p></div><Button className="min-h-11 w-full" disabled={payment.isPending} onClick={() => payment.mutate()}>{payment.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : checkout.gift ? `Konfirmasi gift ke @${quote.recipient}` : "Konfirmasi & Bayar dengan PIN"}</Button></>}
       <p className="text-[11px] leading-relaxed text-muted-foreground">PIN yang dipakai adalah PIN pembeli, bukan PIN penerima. Perpanjangan menambah durasi tier yang sama; tier lain tidak dihapus.</p></div></div>}
   </div>;
 }

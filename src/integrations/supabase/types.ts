@@ -19086,6 +19086,10 @@ export type Database = {
         Returns: Json
       }
       store_membership_grant: { Args: { p_ub: string }; Returns: Json }
+      store_membership_price: {
+        Args: { p_buyer: string; p_plan: string; p_voucher?: string }
+        Returns: Json
+      }
       store_membership_purchase: {
         Args: {
           p_buyer: string
