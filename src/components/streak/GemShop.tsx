@@ -1,3 +1,4 @@
+import { payWithPin, wrongPinMessage, readFunctionBody, PIN_MISSING_MESSAGE } from "@/lib/pinPrompt";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { motion } from "framer-motion";
@@ -41,8 +42,6 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
   const [usedFirstIds, setUsedFirstIds] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<"normal" | "diskon" | "bonus" | "komplit">("diskon");
   const [hasPin, setHasPin] = useState(false);
-  const [pinDialog, setPinDialog] = useState<{ pkg: GemPackage; quantity: number } | null>(null);
-  const [pinInput, setPinInput] = useState("");
   const [paySource, setPaySource] = useState<"auto" | "game" | "main">("auto");
   const { toast } = useToast();
 
@@ -89,27 +88,29 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
   const getQty = (id: string) => Math.max(1, Math.min(99, qty[id] || 1));
   const setPkgQty = (id: string, n: number) => setQty(q => ({ ...q, [id]: Math.max(1, Math.min(99, n)) }));
 
-  const requestBuy = (p: GemPackage) => {
-    const quantity = getQty(p.id);
-    if (hasPin) {
-      setPinInput("");
-      setPinDialog({ pkg: p, quantity });
-    } else {
-      doBuy(p, quantity);
-    }
-  };
+  const requestBuy = (p: GemPackage) => { void doBuy(p, getQty(p.id)); };
 
   // Satu nomor permintaan per percobaan beli (paket + jumlah): kirim ulang yang sama tidak memotong saldo dua kali.
   const buyRequest = useRef<{ key: string; id: string } | null>(null);
-  const doBuy = async (p: GemPackage, quantity: number, pin?: string) => {
+  const doBuy = async (p: GemPackage, quantity: number) => {
     const key = `${p.id}:${quantity}:${paySource}`;
     if (buyRequest.current?.key !== key) buyRequest.current = { key, id: crypto.randomUUID() };
     setBuying(p.id);
     try {
-      const { data, error } = await supabase.functions.invoke("gem-purchase", {
-        body: { visitorId, packageId: p.id, quantity, pin, paymentSource: paySource, requestId: buyRequest.current.id },
-      });
-      if (error || data?.error) throw new Error(data?.error || error?.message || "Gagal");
+      const list = p.price * quantity; const total = unitPrice(p.price) * quantity;
+      const requestId = buyRequest.current.id;
+      const out = await payWithPin(
+        { title: p.name || "Top Up Gems", quantity, listPrice: list, discount: Math.max(0, list - total), total, source: paySource },
+        async (pin) => {
+          const res = await supabase.functions.invoke("gem-purchase", { body: { visitorId, packageId: p.id, quantity, pin, paymentSource: paySource, requestId } });
+          const body = res.data ?? (await readFunctionBody(res.error));
+          const wrong = body?.needPin && !body?.pinMissing ? String(body.error || "PIN salah") : wrongPinMessage(body);
+          return wrong ? { retry: wrong } : { value: { data: body, error: res.error } };
+        });
+      if (out.cancelled) return;
+      const { data, error } = out.value;
+      if (data?.pinMissing) throw new Error(PIN_MISSING_MESSAGE);
+      if (error && !data || data?.error) throw new Error(data?.error || error?.message || "Gagal");
       toast({ title: "💎 Gem Dibeli!", description: `+${data.gems_added} 💎 (x${data.quantity})${data.price_paid != null ? ` · dibayar Rp${Number(data.price_paid).toLocaleString("id-ID")}${data.list_price > data.price_paid ? ` (harga awal Rp${Number(data.list_price).toLocaleString("id-ID")}, diskon ${data.discount_pct}%)` : ""}` : ""}` });
       sendAdminWaNotif("gem_purchase", {
         gem: data.gems_added,
@@ -126,15 +127,6 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
     } finally {
       setBuying(null);
     }
-  };
-
-  const confirmPin = async () => {
-    if (!pinDialog) return;
-    if (pinInput.length < 4) { toast({ title: "PIN minimal 4 digit", variant: "destructive" }); return; }
-    const { pkg, quantity } = pinDialog;
-    setPinDialog(null);
-    await doBuy(pkg, quantity, pinInput);
-    setPinInput("");
   };
 
   return (
@@ -348,43 +340,6 @@ export default function GemShop({ visitorId: visitorIdProp, onUpdate }: Props) {
         </DialogContent>
       </Dialog>
 
-      {/* PIN dialog */}
-      <Dialog open={!!pinDialog} onOpenChange={(o) => { if (!o) { setPinDialog(null); setPinInput(""); } }}>
-        <DialogContent className="max-w-xs bg-gradient-to-br from-slate-950 to-cyan-950/40 border-2 border-cyan-500/40">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-white">
-              <Lock className="w-4 h-4 text-cyan-400" /> Masukkan PIN
-            </DialogTitle>
-          </DialogHeader>
-          {pinDialog && (
-            <div className="space-y-3">
-              <p className="text-xs text-white/70 text-center">
-                Beli <span className="font-bold text-cyan-300">{pinDialog.pkg.name}</span> x{pinDialog.quantity} <br />
-                {eventPct > 0 && <><span className="line-through opacity-70">Rp{(pinDialog.pkg.price * pinDialog.quantity).toLocaleString("id-ID")}</span> · <span className="font-bold text-emerald-300">{discount.label}</span><br /></>}
-                Total: <span className="font-bold text-emerald-400" data-testid="gem-pin-total">Rp{(unitPrice(pinDialog.pkg.price) * pinDialog.quantity).toLocaleString("id-ID")}</span>
-              </p>
-              <Input
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="••••••"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                onKeyDown={(e) => { if (e.key === "Enter") confirmPin(); }}
-                className="text-center text-2xl tracking-[0.3em] font-black bg-black/40 border-cyan-500/40 text-white"
-                autoFocus
-              />
-              <Button
-                onClick={confirmPin}
-                disabled={pinInput.length < 4}
-                className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black"
-              >
-                <Lock className="w-4 h-4 mr-1" /> Konfirmasi
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

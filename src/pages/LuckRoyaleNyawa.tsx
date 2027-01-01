@@ -1,3 +1,4 @@
+import { payWithPin, type PayContext } from "@/lib/pinPrompt";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@/lib/router-compat";
 import { invokeRoyale } from "@/components/luck/royale/invokeRoyale";
@@ -118,8 +119,6 @@ export default function LuckRoyaleNyawa() {
   const [ultraShopAccess, setUltraShopAccess] = useState<{ isActive: boolean; activeUntil: string | null; purchasedAt: string | null; price: number; durationDays: number }>({ isActive: false, activeUntil: null, purchasedAt: null, price: 500000, durationDays: 30 });
   const [nyawaPremium, setNyawaPremium] = useState<{ isActive: boolean; activeUntil: string | null; purchasedAt: string | null; price: number; durationHours: number }>({ isActive: false, activeUntil: null, purchasedAt: null, price: 50000, durationHours: 24 });
   const [premiumShopUnlock, setPremiumShopUnlock] = useState<{ isActive: boolean; activeUntil: string | null; grantedAt: string | null; durationDays: number }>({ isActive: false, activeUntil: null, grantedAt: null, durationDays: 7 });
-  const [npPinOpen, setNpPinOpen] = useState(false);
-  const [npPin, setNpPin] = useState("");
   const [npBuying, setNpBuying] = useState(false);
   const [redeeming, setRedeeming] = useState<string | null>(null);
   const [luckyVoucher, setLuckyVoucher] = useState("");
@@ -132,12 +131,6 @@ export default function LuckRoyaleNyawa() {
   const [lhPackages, setLhPackages] = useState<Array<{ code: string; hours: number; price: number; firstPrice?: number; effectivePrice: number; isFirstDiscountAvailable: boolean; label: string; badge?: string }>>([]);
   const [lhFirstUsed, setLhFirstUsed] = useState(false);
   const [buyingLh, setBuyingLh] = useState<string | null>(null);
-  const [lhPinOpen, setLhPinOpen] = useState(false);
-  const [lhPin, setLhPin] = useState("");
-  const [lhSelectedPkg, setLhSelectedPkg] = useState<{ code: string; label: string; effectivePrice: number; usingFirstDiscount: boolean } | null>(null);
-  const [shopPinOpen, setShopPinOpen] = useState(false);
-  const [shopPin, setShopPin] = useState("");
-  const [shopPinTier, setShopPinTier] = useState<"premium" | "super_premium" | "ultra">("premium");
   const [nowTick, setNowTick] = useState(Date.now());
   const [tickets, setTickets] = useState<{ normal: number; premium: number }>({ normal: 0, premium: 0 });
   const [ticketPacks, setTicketPacks] = useState<any[]>([]);
@@ -398,39 +391,34 @@ export default function LuckRoyaleNyawa() {
     }
   };
 
-  const buyShopAccess = async (tier: "premium" | "super_premium" | "ultra" = "premium") => {
-    if (!visitorId || redeeming) return;
-    setShopPinTier(tier);
-    setShopPin("");
-    setShopPinOpen(true);
+  /** Pembayaran saldo Lucky Royale lewat layar PIN bersama. null = dibatalkan. */
+  const royalePay = async (context: PayContext, body: Record<string, unknown>) => {
+    const out = await payWithPin(context, async (pin) => {
+      const { data, error } = await invokeRoyale({ body: { ...body, pin } });
+      if (error) throw error;
+      return data?.needPin && !data?.pinMissing ? { retry: String(data.error || "PIN salah") } : { value: data };
+    });
+    return out.cancelled ? null : out.value;
   };
 
-  const confirmBuyShopAccess = async () => {
+  const buyShopAccess = async (tier: "premium" | "super_premium" | "ultra" = "premium") => {
     if (!visitorId || redeeming) return;
-    const tier = shopPinTier;
     const access = tier === "ultra" ? ultraShopAccess : tier === "super_premium" ? superShopAccess : shopAccess;
     const tierLabel = tier === "ultra" ? "Ultra" : tier === "super_premium" ? "Super Premium" : "Premium";
-    if (shopPin.length !== 6) {
-      toast({ title: "PIN salah", description: "Masukkan 6 digit PIN", variant: "destructive" });
-      return;
-    }
     const key = tier === "ultra" ? "__ultra_shop_access__" : tier === "super_premium" ? "__super_shop_access__" : "__shop_access__";
     setRedeeming(key);
     try {
-      const { data, error } = await invokeRoyale({
-        body: { visitorId, action: "buy_shop_access", tier, pin: shopPin },
-      });
-      if (error) throw error;
+      const data = await royalePay(
+        { title: `Akses Token Shop ${tierLabel} · ${access.durationDays} hari`, total: Number(access.price) || undefined, source: "main" },
+        { visitorId, action: "buy_shop_access", tier });
+      if (!data) return;
       if (data.error) {
         toast({ title: "Gagal beli akses", description: data.error, variant: "destructive" });
-        if (data.needPin) setShopPin("");
         return;
       }
       if (tier === "ultra" && data.ultraShopAccess) setUltraShopAccess(data.ultraShopAccess);
       else if (tier === "super_premium" && data.superShopAccess) setSuperShopAccess(data.superShopAccess);
       else if (data.shopAccess) setShopAccess(data.shopAccess);
-      setShopPinOpen(false);
-      setShopPin("");
       toast({
         title: `🔓 Akses ${tierLabel} Aktif!`,
         description: `Berlaku ${access.durationDays} hari - sisa saldo Rp ${data.balance.toLocaleString("id-ID")}`,
@@ -443,18 +431,28 @@ export default function LuckRoyaleNyawa() {
     }
   };
 
+  const buyLuckyHour = async (pkg: { code: string; label: string; effectivePrice: number }) => {
+    if (!visitorId || buyingLh) return;
+    setBuyingLh(pkg.code);
+    try {
+      const data = await royalePay({ title: `Jam Hoki ${pkg.label}`, total: pkg.effectivePrice, source: "main" }, { visitorId, action: "buy_lucky_hour", itemCode: pkg.code });
+      if (!data) return;
+      if (data.error) { toast({ title: "Gagal beli", description: data.error, variant: "destructive" }); return; }
+      toast({ title: "🍀 Jam Hoki Aktif!", description: `Aktif sampai ${new Date(data.boostedUntil).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB` });
+      fetchData();
+    } catch (e: any) {
+      toast({ title: "Error", description: e.message || "Gagal", variant: "destructive" });
+    } finally { setBuyingLh(null); }
+  };
+
   const buyNyawaPremium = async () => {
     if (!visitorId || npBuying) return;
-    if (!npPin || npPin.length !== 6) {
-      toast({ title: "PIN salah", description: "Masukkan 6 digit PIN", variant: "destructive" });
-      return;
-    }
     setNpBuying(true);
     try {
-      const { data, error } = await invokeRoyale({
-        body: { visitorId, action: "buy_nyawa_premium", pin: npPin },
-      });
-      if (error) throw error;
+      const data = await royalePay(
+        { title: "Nyawa Premium · 30 hari", total: Number(nyawaPremium.price) || 50000, source: "main" },
+        { visitorId, action: "buy_nyawa_premium" });
+      if (!data) return;
       if (data.error) {
         toast({ title: "Gagal", description: data.error, variant: "destructive" });
         return;
@@ -462,8 +460,6 @@ export default function LuckRoyaleNyawa() {
       if (data.nyawaPremium) setNyawaPremium(data.nyawaPremium);
       if (data.premiumShopUnlock) setPremiumShopUnlock(data.premiumShopUnlock);
       if (data.nyawaPremium?.isActive) setSpinSubtab("premium");
-      setNpPinOpen(false);
-      setNpPin("");
       toast({
         title: "👑 Nyawa Premium Aktif!",
         description: `Pool MANTAP JIWA + Premium Spin aktif 30 hari - sisa saldo Rp ${(data.balance || 0).toLocaleString("id-ID")}`,
@@ -642,7 +638,7 @@ export default function LuckRoyaleNyawa() {
               </TabsContent>
 
               <TabsContent value="premium" className="mt-4 space-y-4">
-                <RoyalePremiumCard isActive={nyawaPremium.isActive} activeUntil={nyawaPremium.activeUntil} price={nyawaPremium.price} onBuy={() => setNpPinOpen(true)} />
+                <RoyalePremiumCard isActive={nyawaPremium.isActive} activeUntil={nyawaPremium.activeUntil} price={nyawaPremium.price} onBuy={() => void buyNyawaPremium()} />
               <PremiumSpinPanel
                 visitorId={visitorId}
                 gems={gems}
@@ -959,16 +955,7 @@ export default function LuckRoyaleNyawa() {
                     <button
                       key={pkg.code}
                       disabled={!!buyingLh}
-                      onClick={() => {
-                        setLhSelectedPkg({
-                          code: pkg.code,
-                          label: pkg.label,
-                          effectivePrice: pkg.effectivePrice,
-                          usingFirstDiscount: usingDiscount,
-                        });
-                        setLhPin("");
-                        setLhPinOpen(true);
-                      }}
+                      onClick={() => void buyLuckyHour({ code: pkg.code, label: pkg.label, effectivePrice: pkg.effectivePrice })}
                       className="relative text-left p-2 rounded-xl bg-gradient-to-br from-emerald-600/30 to-teal-700/30 border border-emerald-500/40 hover:border-emerald-300 active:scale-95 transition disabled:opacity-50"
                     >
                       {pkg.badge && (
@@ -1008,7 +995,7 @@ export default function LuckRoyaleNyawa() {
                   isActive={nyawaPremium.isActive}
                   activeUntil={nyawaPremium.activeUntil}
                   price={nyawaPremium.price}
-                  onBuy={() => setNpPinOpen(true)}
+                  onBuy={() => void buyNyawaPremium()}
                   onEnter={() => { setSpinSubtab("premium"); document.getElementById("royale-spin")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                 />
           {/* 🔓 AKSES PREMIUM (Rp 100k/bln) & SUPER PREMIUM (Rp 300k/bln) */}
@@ -1578,191 +1565,6 @@ export default function LuckRoyaleNyawa() {
         </DialogContent>
       </Dialog>
 
-      {/* 💸 MODAL PIN — Beli Akses Token Shop */}
-      {shopPinOpen && (() => {
-        const access = shopPinTier === "ultra" ? ultraShopAccess : shopPinTier === "super_premium" ? superShopAccess : shopAccess;
-        const tierLabel = shopPinTier === "ultra" ? "Ultra" : shopPinTier === "super_premium" ? "Super Premium" : "Premium";
-        const key = shopPinTier === "ultra" ? "__ultra_shop_access__" : shopPinTier === "super_premium" ? "__super_shop_access__" : "__shop_access__";
-        return (
-          <div className="fixed inset-0 z-[90] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
-            <div className="relative w-full max-w-sm rounded-2xl overflow-hidden border-2 border-fuchsia-400/60 shadow-2xl shadow-fuchsia-500/40 animate-scale-in bg-gradient-to-br from-fuchsia-950 via-slate-900 to-purple-950">
-              <div className="p-5 text-white">
-                <div className="text-center mb-3">
-                  <div className="text-3xl mb-1">🎟️</div>
-                  <h3 className="text-lg font-black tracking-tight text-fuchsia-200">Beli Akses {tierLabel}</h3>
-                  <p className="text-[11px] text-slate-300 mt-1">Token Shop Luck Royale · berlaku <b className="text-white">{access.durationDays} hari</b></p>
-                  <p className="text-[18px] font-black text-amber-300 mt-1">Rp {access.price.toLocaleString("id-ID")}</p>
-                </div>
-
-                <label className="block text-[11px] font-bold text-slate-300 mb-1.5">Masukkan PIN 6 digit</label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={6}
-                  value={shopPin}
-                  onChange={(e) => setShopPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="••••••"
-                  className="w-full text-center text-2xl tracking-[0.5em] font-black bg-black/40 border border-fuchsia-500/40 rounded-xl px-3 py-3 text-white focus:outline-none focus:border-fuchsia-300"
-                  autoFocus
-                />
-
-                <div className="grid grid-cols-2 gap-2 mt-4">
-                  <button
-                    disabled={redeeming === key}
-                    onClick={() => { setShopPinOpen(false); setShopPin(""); }}
-                    className="rounded-xl bg-slate-700/80 hover:bg-slate-600 active:scale-95 transition px-3 py-2.5 font-black text-xs tracking-wider text-white border border-white/10 disabled:opacity-50"
-                  >
-                    BATAL
-                  </button>
-                  <button
-                    disabled={redeeming === key || shopPin.length !== 6}
-                    onClick={confirmBuyShopAccess}
-                    className="rounded-xl bg-gradient-to-br from-fuchsia-500 via-purple-600 to-pink-600 hover:brightness-110 active:scale-95 transition px-3 py-2.5 font-black text-xs tracking-wider text-white shadow-lg shadow-fuchsia-500/50 ring-1 ring-fuchsia-300/50 disabled:opacity-50"
-                  >
-                    {redeeming === key ? "MEMPROSES..." : "BAYAR"}
-                  </button>
-                </div>
-                <p className="text-center text-[9px] text-fuchsia-200/70 mt-2 font-semibold tracking-wider">
-                  Saldo dipotong otomatis setelah PIN benar.
-                </p>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* 💸 MODAL PIN — Beli Jam Hoki */}
-      {lhPinOpen && lhSelectedPkg && (
-        <div className="fixed inset-0 z-[90] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
-          <div className="relative w-full max-w-sm rounded-2xl overflow-hidden border-2 border-emerald-400/60 shadow-2xl shadow-emerald-500/40 animate-scale-in bg-gradient-to-br from-emerald-950 via-slate-900 to-emerald-950">
-            <div className="p-5 text-white">
-              <div className="text-center mb-3">
-                <div className="text-3xl mb-1">🍀</div>
-                <h3 className="text-lg font-black tracking-tight text-emerald-200">Beli Jam Hoki</h3>
-                <p className="text-[11px] text-slate-300 mt-1">
-                  Paket <b className="text-white">{lhSelectedPkg.label}</b>
-                </p>
-                <p className="text-[18px] font-black text-amber-300 mt-1">
-                  Rp {lhSelectedPkg.effectivePrice.toLocaleString("id-ID")}
-                </p>
-                {lhSelectedPkg.usingFirstDiscount && (
-                  <p className="text-[10px] text-amber-200 mt-0.5">
-                    🎉 Diskon pembelian pertama (sekali seumur hidup)
-                  </p>
-                )}
-              </div>
-
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">Masukkan PIN 6 digit</label>
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                value={lhPin}
-                onChange={(e) => setLhPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="••••••"
-                className="w-full text-center text-2xl tracking-[0.5em] font-black bg-black/40 border border-emerald-500/40 rounded-xl px-3 py-3 text-white focus:outline-none focus:border-emerald-300"
-                autoFocus
-              />
-
-              <div className="grid grid-cols-2 gap-2 mt-4">
-                <button
-                  disabled={!!buyingLh}
-                  onClick={() => { setLhPinOpen(false); setLhSelectedPkg(null); setLhPin(""); }}
-                  className="rounded-xl bg-slate-700/80 hover:bg-slate-600 active:scale-95 transition px-3 py-2.5 font-black text-xs tracking-wider text-white border border-white/10 disabled:opacity-50"
-                >
-                  BATAL
-                </button>
-                <button
-                  disabled={!!buyingLh || lhPin.length !== 6}
-                  onClick={async () => {
-                    if (!visitorId || !lhSelectedPkg) return;
-                    setBuyingLh(lhSelectedPkg.code);
-                    try {
-                      const { data, error } = await invokeRoyale({
-                        body: { visitorId, action: "buy_lucky_hour", itemCode: lhSelectedPkg.code, pin: lhPin },
-                      });
-                      if (error) throw error;
-                      if (data?.error) {
-                        toast({ title: "Gagal beli", description: data.error, variant: "destructive" });
-                        if (!data.needPin) { setLhPinOpen(false); setLhSelectedPkg(null); }
-                        setLhPin("");
-                        return;
-                      }
-                      toast({
-                        title: "🍀 Jam Hoki Aktif!",
-                        description: `Aktif sampai ${new Date(data.boostedUntil).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`,
-                      });
-                      setLhPinOpen(false);
-                      setLhSelectedPkg(null);
-                      setLhPin("");
-                      fetchData();
-                    } catch (e: any) {
-                      toast({ title: "Error", description: e.message || "Gagal", variant: "destructive" });
-                    } finally {
-                      setBuyingLh(null);
-                    }
-                  }}
-                  className="rounded-xl bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-600 hover:brightness-110 active:scale-95 transition px-3 py-2.5 font-black text-xs tracking-wider text-white shadow-lg shadow-emerald-500/50 ring-1 ring-emerald-300/50 disabled:opacity-50"
-                >
-                  {buyingLh ? "MEMPROSES..." : "BAYAR"}
-                </button>
-              </div>
-              <p className="text-center text-[9px] text-emerald-200/70 mt-2 font-semibold tracking-wider">
-                Saldo dipotong otomatis. Durasi akumulatif dengan boost yang masih aktif.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {npPinOpen && (
-        <div className="fixed inset-0 z-[90] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
-          <div className="relative w-full max-w-sm rounded-2xl overflow-hidden border-2 border-amber-400/60 shadow-2xl shadow-amber-500/40 animate-scale-in bg-gradient-to-br from-rose-950 via-slate-900 to-amber-950">
-            <div className="p-5 text-white">
-              <div className="text-center mb-3">
-                <div className="text-3xl mb-1">👑</div>
-                <h3 className="text-lg font-black tracking-tight text-amber-200">Beli Nyawa Premium</h3>
-                <p className="text-[11px] text-slate-300 mt-1">Pool hadiah <b className="text-white">MANTAP JIWA</b> + akses <b className="text-fuchsia-200">Premium Spin</b> selama <b className="text-amber-200">30 hari</b></p>
-                <p className="text-[18px] font-black text-amber-300 mt-1">Rp 50.000</p>
-                <p className="text-[10px] text-amber-100/80 mt-1">Banyak Epic+, peluang Mythic 5×, akses paket Premium Spin (1 - 1.000 spin) + Mega Jackpot.</p>
-              </div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">Masukkan PIN 6 digit</label>
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                value={npPin}
-                onChange={(e) => setNpPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="••••••"
-                className="w-full text-center text-2xl tracking-[0.5em] font-black bg-black/40 border border-amber-500/40 rounded-xl px-3 py-3 text-white focus:outline-none focus:border-amber-300"
-                autoFocus
-              />
-              <div className="grid grid-cols-2 gap-2 mt-4">
-                <button
-                  disabled={npBuying}
-                  onClick={() => { setNpPinOpen(false); setNpPin(""); }}
-                  className="rounded-xl bg-slate-700/80 hover:bg-slate-600 active:scale-95 transition px-3 py-2.5 font-black text-xs tracking-wider text-white border border-white/10 disabled:opacity-50"
-                >
-                  BATAL
-                </button>
-                <button
-                  disabled={npBuying || npPin.length !== 6}
-                  onClick={buyNyawaPremium}
-                  className="rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 hover:brightness-110 active:scale-95 transition px-3 py-2.5 font-black text-xs tracking-wider text-white shadow-lg shadow-amber-500/50 ring-1 ring-amber-300/50 disabled:opacity-50"
-                >
-                  {npBuying ? "MEMPROSES..." : "BAYAR"}
-                </button>
-              </div>
-              <p className="text-center text-[9px] text-amber-200/70 mt-2 font-semibold tracking-wider">
-                Saldo dipotong otomatis. Durasi akumulatif jika masih aktif.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
 
   );

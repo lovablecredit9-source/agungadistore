@@ -1,3 +1,4 @@
+import { invokePaid } from "@/lib/pinPrompt";
 import { useCallback, useEffect, useState } from "react";
 import { getVisitorId as getBillingVisitorId } from "@/lib/visitor-id";
 import { supabase } from "@/integrations/supabase/client";
@@ -55,11 +56,10 @@ export function AnonPremiumDialog({
   const plans = status?.plans?.length ? status.plans : FALLBACK_PLANS;
   const [planCode, setPlanCode] = useState("week");
   const [method, setMethod] = useState<"saldo" | "gem">("saldo");
-  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  useEffect(() => { if (open) { setPin(""); setBusy(false); setConfirming(false); } }, [open]);
+  useEffect(() => { if (open) { setBusy(false); setConfirming(false); } }, [open]);
 
   if (!open) return null;
   const plan = plans.find((p) => p.code === planCode) || plans[0];
@@ -68,22 +68,22 @@ export function AnonPremiumDialog({
 
   const askConfirm = () => {
     if (method === "gem" && gemDisabled) { toast.error("Paket ini tidak bisa dibayar dengan Gem"); return; }
-    if (method === "saldo" && !/^\d{6}$/.test(pin)) { toast.error("Masukkan PIN 6 digit"); return; }
     setConfirming(true);
   };
 
   const buy = async () => {
     if (busy) return;
     if (method === "gem" && gemDisabled) { toast.error("Paket ini tidak bisa dibayar dengan Gem"); return; }
-    if (method === "saldo" && !/^\d{6}$/.test(pin)) { toast.error("Masukkan PIN 6 digit"); return; }
 
     setBusy(true);
     let data: any = null;
     let errMsg: string | null = null;
     try {
-      const resp = await supabase.functions.invoke("anon-premium", {
-        body: { action: "buy", visitorId, billingVisitorId: getBillingVisitorId(), plan: plan.code, method, pin },
-      });
+      const body = { action: "buy", visitorId, billingVisitorId: getBillingVisitorId(), plan: plan.code, method };
+      const resp = method === "saldo"
+        ? await invokePaid("anon-premium", body, { title: `Anon Chat Premium ${plan.name}`, total: plan.price, source: "main", note: isRenew ? "Masa aktif ditambah dari sisa waktu kamu." : undefined })
+        : await supabase.functions.invoke("anon-premium", { body });
+      if ((resp.data as { cancelled?: boolean } | null)?.cancelled) { setBusy(false); setConfirming(false); return; }
       data = resp.data;
       if (resp.error) {
         errMsg = "Pembelian gagal";
@@ -194,14 +194,6 @@ export function AnonPremiumDialog({
               );
             })}
           </div>
-
-          {method === "saldo" && (
-            <input
-              value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              inputMode="numeric" placeholder="PIN 6 digit"
-              className="w-full mb-3 bg-slate-950/70 border border-slate-700 rounded-xl px-3 py-2.5 text-center tracking-[0.5em] text-sm text-slate-100 outline-none focus:border-fuchsia-400/60"
-            />
-          )}
 
           {confirming ? (
             <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-3 mb-2">

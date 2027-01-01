@@ -1,3 +1,4 @@
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
@@ -76,9 +77,6 @@ export default function StreakLuckyWheelShop({ visitorId, onUpdate }: Props) {
   const [rotation, setRotation] = useState(0);
   const [winning, setWinning] = useState<any>(null);
   const [showResult, setShowResult] = useState(false);
-  const [showPin, setShowPin] = useState(false);
-  const [pin, setPin] = useState("");
-  const [pendingMethod, setPendingMethod] = useState<string | null>(null);
   const [activeTier, setActiveTier] = useState<string>("normal");
   const wheelRef = useRef<HTMLDivElement>(null);
 
@@ -96,20 +94,15 @@ export default function StreakLuckyWheelShop({ visitorId, onUpdate }: Props) {
   }
   useEffect(() => { if (visitorId) load(); /* eslint-disable-next-line */ }, [visitorId]);
 
-  async function spin(paymentMethod: string, pinValue?: string) {
+  async function spin(paymentMethod: string) {
     if (spinning) return;
     setSpinning(true);
     setShowResult(false);
     try {
-      const { data: res } = await supabase.functions.invoke("streak-lucky-wheel", {
-        body: { action: "spin", visitorId, tierKey: activeTier, paymentMethod, pin: pinValue },
-      });
-      if (res?.needPin) {
-        setSpinning(false);
-        setPendingMethod(paymentMethod);
-        setShowPin(true);
-        return;
-      }
+      const { data: res } = await invokeWithPin("streak-lucky-wheel",
+        { action: "spin", visitorId, tierKey: activeTier, paymentMethod },
+        { title: "Lucky Wheel · 1 putaran", quantity: 1, source: "main", note: "Harga putaran dihitung server." });
+      if (res?.cancelled) { setSpinning(false); return; }
       if (res?.error) {
         toast({ title: "Gagal", description: res.error, variant: "destructive" });
         setSpinning(false);
@@ -133,16 +126,6 @@ export default function StreakLuckyWheelShop({ visitorId, onUpdate }: Props) {
       toast({ title: "Error", description: e.message || "", variant: "destructive" });
       setSpinning(false);
     }
-  }
-
-  function handlePinSubmit() {
-    if (pin.length < 4) {
-      toast({ title: "PIN tidak valid", description: "Minimal 4 digit", variant: "destructive" });
-      return;
-    }
-    setShowPin(false);
-    spin(pendingMethod || "balance", pin);
-    setPin("");
   }
 
   if (loading) {
@@ -483,27 +466,6 @@ export default function StreakLuckyWheelShop({ visitorId, onUpdate }: Props) {
         </DialogContent>
       </Dialog>
 
-      {/* PIN Dialog */}
-      <Dialog open={showPin} onOpenChange={(o) => { if (!o) { setShowPin(false); setPin(""); } }}>
-        <DialogContent className="max-w-xs bg-slate-950 border border-amber-400/40">
-          <DialogHeader>
-            <DialogTitle className="text-amber-200 flex items-center gap-2"><Lock className="h-4 w-4" />Masukkan PIN Saldo</DialogTitle>
-            <DialogDescription className="text-xs text-amber-200/70">PIN diperlukan untuk transaksi pakai saldo</DialogDescription>
-          </DialogHeader>
-          <Input
-            type="password"
-            inputMode="numeric"
-            maxLength={6}
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-            placeholder="••••••"
-            className="text-center text-2xl tracking-[0.5em] bg-slate-900 border-amber-400/30 text-amber-100"
-          />
-          <Button onClick={handlePinSubmit} className="bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold">
-            Konfirmasi
-          </Button>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

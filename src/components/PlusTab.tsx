@@ -196,7 +196,7 @@ export default function PlusTab() {
       }
       if (data?.needPin) { setStorageNeedPin(true); setStorageSelectedPkg(pkgId); setStorageBuying(null); return; }
       if (data?.error) { toast({ title: "Gagal", description: data.error, variant: "destructive" }); setStorageBuying(null); return; }
-      setSuccess({ emoji: "💾", title: "STORAGE BERHASIL!", lines: [`+${data.storage_mb >= 1024 ? `${data.storage_mb / 1024} GB` : `${data.storage_mb} MB`}`, "Aktif 30 hari", paymentSummary(data), `Sisa Saldo Utama ${formatPrice(data.balance_remaining)}`] });
+      setSuccess({ emoji: "💾", title: "STORAGE BERHASIL!", lines: [`+${data.storage_mb >= 1024 ? `${data.storage_mb / 1024} GB` : `${data.storage_mb} MB`}`, `Aktif ${Number(data.duration_days) || 30} hari`, paymentSummary(data), `Sisa Saldo Utama ${formatPrice(data.balance_remaining)}`] });
       setStorageNeedPin(false); setStoragePin(""); setStorageSelectedPkg(null);
       fetchBalance(); triggerGameBalanceRefresh();
       window.dispatchEvent(new Event("music-storage-updated"));
@@ -474,13 +474,13 @@ export default function PlusTab() {
           <PackageButton
             key={pkg.id}
             index={i}
-            label={`${pkg.name} (${formatStorage(pkg.storage_mb)} • 30 Hari)`}
+            label={`${pkg.name} (${formatStorage(pkg.storage_mb)} • ${Number((pkg as any).duration_days) || 30} Hari)`}
             price={pkg.price}
             buying={storageBuying === pkg.id}
             anyBuying={!!storageBuying}
             icon={<HardDrive className="w-4 h-4 text-white" strokeWidth={2.2} />}
             accentGradient="from-violet-500 to-fuchsia-500"
-            onClick={() => openBuy({ kind: "storage", id: pkg.id, name: pkg.name, price: pkg.price, storageMb: pkg.storage_mb })}
+            onClick={() => openBuy({ kind: "storage", id: pkg.id, name: pkg.name, price: pkg.price, storageMb: pkg.storage_mb, days: Number((pkg as any).duration_days) || 30 })}
           />
         ))}
       </SectionCard>

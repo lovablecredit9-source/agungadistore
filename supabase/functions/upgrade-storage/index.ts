@@ -24,7 +24,7 @@ async function notifyTelegram(url: string, key: string, visitorId: string, r: an
       `💰 Harga: ${rp(r.final_price)}${r.discount > 0 ? ` (normal ${rp(r.price)}, diskon ${rp(r.discount)})` : ""}`,
       `💳 Pembayaran: ${esc(r.source_label)}`,
       `💾 Storage: +${size(r.storage_mb)}`,
-      `⏳ Durasi: 30 hari (sampai ${exp})`,
+      `⏳ Durasi: ${Number(r.duration_days) || 30} hari (sampai ${exp})`,
       "",
       "✅ Pembelian berhasil diproses.",
     ].join("\n");

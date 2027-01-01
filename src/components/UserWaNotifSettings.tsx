@@ -1,3 +1,4 @@
+import { invokePaid } from "@/lib/pinPrompt";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getVisitorId } from "@/lib/visitor-id";
@@ -64,7 +65,6 @@ export default function UserWaNotifSettings() {
   const [showPayModal, setShowPayModal] = useState(false);
   const [paySlotIndex, setPaySlotIndex] = useState(3);
   const [payMethod, setPayMethod] = useState<"balance" | "qris">("balance");
-  const [payPin, setPayPin] = useState("");
   const [paying, setPaying] = useState(false);
 
   useEffect(() => {
@@ -153,15 +153,11 @@ export default function UserWaNotifSettings() {
       return;
     }
     setPaying(true);
-    const { data, error } = await supabase.functions.invoke("wa-slot-purchase", {
-      body: {
-        visitorId,
-        waNumber: phone,
-        slotIndex: paySlotIndex,
-        method: payMethod,
-        pin: payPin,
-      },
-    });
+    const slotBody = { visitorId, waNumber: phone, slotIndex: paySlotIndex, method: payMethod };
+    const { data, error } = payMethod === "balance"
+      ? await invokePaid("wa-slot-purchase", slotBody, { title: `Slot notifikasi WA #${paySlotIndex}`, total: 5000, source: "main", note: "Harga akhir dihitung server." })
+      : await supabase.functions.invoke("wa-slot-purchase", { body: slotBody });
+    if ((data as any)?.cancelled) { setPaying(false); return; }
     setPaying(false);
     if (error || (data as any)?.error) {
       toast.error("Gagal: " + (error?.message || (data as any)?.error));
@@ -169,7 +165,6 @@ export default function UserWaNotifSettings() {
       toast.success(`Slot #${paySlotIndex} berhasil dibeli!`);
       setNewPhone("");
       setNewLabel("");
-      setPayPin("");
       setShowPayModal(false);
       await loadNumbers();
     }
@@ -567,20 +562,6 @@ export default function UserWaNotifSettings() {
                 </button>
               </div>
             </div>
-            {payMethod === "balance" && (
-              <div>
-                <label className="text-xs font-semibold text-muted-foreground">PIN 6 Digit</label>
-                <Input
-                  value={payPin}
-                  onChange={(e) => setPayPin(e.target.value)}
-                  placeholder="******"
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  className="font-mono mt-1 text-center tracking-widest"
-                />
-              </div>
-            )}
             <Button onClick={payForSlot} disabled={paying} className="w-full gap-1 bg-amber-500 hover:bg-amber-600">
               {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Crown className="w-4 h-4" />}
               Bayar Rp 5.000

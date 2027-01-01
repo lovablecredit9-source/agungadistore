@@ -1,3 +1,4 @@
+import { invokePaid } from "@/lib/pinPrompt";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -62,7 +63,6 @@ const BotWaTab = () => {
   const [loading, setLoading] = useState(true);
   const [selectedPkg, setSelectedPkg] = useState<BotPackage | null>(null);
   const [botName, setBotName] = useState("");
-  const [pin, setPin] = useState("");
   const [purchasing, setPurchasing] = useState(false);
   const [showPurchase, setShowPurchase] = useState(false);
   const [userBalance, setUserBalance] = useState<number | null>(null);
@@ -104,15 +104,16 @@ const BotWaTab = () => {
   }, []);
 
   const handlePurchase = async () => {
-    if (!selectedPkg || !botName.trim() || pin.length !== 6) {
-      toast({ title: "Lengkapi data", description: "Nama bot & PIN 6 digit wajib diisi", variant: "destructive" });
+    if (!selectedPkg || !botName.trim()) {
+      toast({ title: "Lengkapi data", description: "Nama bot wajib diisi", variant: "destructive" });
       return;
     }
     setPurchasing(true);
     try {
-      const { data, error } = await supabase.functions.invoke("purchase-wa-bot", {
-        body: { visitorId, packageId: selectedPkg.id, botName: botName.trim(), pin },
-      });
+      const { data, error } = await invokePaid("purchase-wa-bot",
+        { visitorId, packageId: selectedPkg.id, botName: botName.trim() },
+        { title: `Bot WA ${selectedPkg.name ?? ""} · ${botName.trim()}`, total: selectedPkg.price, source: "main" });
+      if (data?.cancelled) { setPurchasing(false); return; }
       if (error || !data?.success) {
         toast({ title: "Gagal", description: data?.error || "Gagal membeli bot", variant: "destructive" });
         setPurchasing(false);
@@ -122,7 +123,6 @@ const BotWaTab = () => {
       setShowPurchase(false);
       setSelectedPkg(null);
       setBotName("");
-      setPin("");
       fetchData();
     } catch {
       toast({ title: "Error", description: "Terjadi kesalahan", variant: "destructive" });
@@ -210,25 +210,10 @@ const BotWaTab = () => {
               />
             </div>
 
-            <div>
-              <label className="text-xs font-medium mb-1 block flex items-center gap-1">
-                <Lock className="w-3 h-3" /> PIN 6 Digit <span className="text-destructive">*</span>
-              </label>
-              <Input
-                type="password"
-                inputMode="numeric"
-                placeholder="••••••"
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                maxLength={6}
-                className="text-sm tracking-widest"
-              />
-            </div>
-
             <Button
               className="w-full gap-2"
               onClick={handlePurchase}
-              disabled={purchasing || !botName.trim() || pin.length !== 6}
+              disabled={purchasing || !botName.trim()}
             >
               {purchasing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
               {purchasing ? "Memproses..." : `Bayar ${formatPrice(selectedPkg.price)}`}

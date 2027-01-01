@@ -1,3 +1,4 @@
+import { payWithPin, wrongPinMessage } from "@/lib/pinPrompt";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Clock, Eye, EyeOff, Flame, History, Loader2, ShieldCheck, Sparkles, Ticket, Wallet, Coins, X, Zap } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -217,11 +218,8 @@ function AutoClaimCheckout({ visitorId, base, voucher, until, serverNow, balance
 }) {
   const [q, setQ] = useState<Quote | null>(null);
   const [source, setSource] = useState<PaySource>("auto");
-  const [pin, setPin] = useState("");
-  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [shake, setShake] = useState(false);
   const ref = useRef(crypto.randomUUID());
 
   useEffect(() => {
@@ -234,22 +232,26 @@ function AutoClaimCheckout({ visitorId, base, voucher, until, serverNow, balance
   const ext = q ? previewExtend(until, q.days, serverNow) : null;
 
   async function submit() {
-    if (busy || pin.length !== 6 || !q || !split?.ok) return;
+    if (busy || !q || !split?.ok) return;
     setBusy(true); setErr(null);
     try {
-      const { data, error } = await invoke({ action: "buy", visitorId, packageId: q.package_id, voucherCode: voucher || undefined, paymentSource: source, pin, purchaseRef: ref.current });
-      if (error || data?.error) {
-        setErr(data?.error || "Pembelian gagal. Saldo tidak terpotong."); setPin("");
-        if (data?.needPin) { setShake(true); setTimeout(() => setShake(false), 450); }
-        return;
-      }
+      const out = await payWithPin(
+        { title: `Auto-Klaim ${q.name}`, listPrice: q.price, discount: Math.max(0, q.price - q.final_price), total: q.final_price, source },
+        async (pin) => {
+          const res = await invoke({ action: "buy", visitorId, packageId: q.package_id, voucherCode: voucher || undefined, paymentSource: source, pin, purchaseRef: ref.current });
+          const wrong = res.data?.needPin ? wrongPinMessage(res.data) ?? (res.data?.pinMissing ? null : String(res.data?.error || "PIN salah")) : null;
+          return wrong ? { retry: wrong } : { value: res };
+        });
+      if (out.cancelled) return;
+      const { data, error } = out.value;
+      if (error || data?.error) { setErr(data?.error || "Pembelian gagal. Saldo tidak terpotong."); return; }
       onDone(data as BuyResult);
     } finally { setBusy(false); }
   }
 
   return (
     <div className="fixed inset-0 z-[96] flex items-end justify-center bg-background/70 p-3 backdrop-blur-md sm:items-center" onClick={() => !busy && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Konfirmasi Pembayaran" className={`pay-glass relative max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-3xl p-5 ${shake ? "animate-pin-shake" : ""}`} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Konfirmasi Pembayaran" className={`pay-glass relative max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-3xl p-5`} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-base font-black"><span className="pay-shield grid h-9 w-9 place-items-center rounded-xl"><ShieldCheck className="h-5 w-5" /></span> Konfirmasi Pembayaran</h3>
           <button onClick={onClose} disabled={busy} aria-label="Tutup" className="grid h-9 w-9 place-items-center rounded-full bg-muted"><X className="h-4 w-4" /></button>
@@ -288,20 +290,11 @@ function AutoClaimCheckout({ visitorId, base, voucher, until, serverNow, balance
                 {!split.ok && <p className="font-bold text-destructive">{split.error}</p>}
               </div>
             )}
-            <label className="mt-3 block text-[10px] font-black tracking-widest text-muted-foreground" htmlFor="ac-pin">PIN 6 DIGIT</label>
-            <div className="relative mt-1">
-              <input id="ac-pin" type={show ? "text" : "password"} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={pin} autoFocus
-                onChange={(e) => { setPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(null); }} onKeyDown={(e) => e.key === "Enter" && submit()}
-                className="h-12 w-full rounded-xl border border-border bg-background/60 text-center text-2xl font-black tracking-[0.5em] outline-none focus:border-primary" />
-              <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? "Sembunyikan PIN" : "Tampilkan PIN"} className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center text-muted-foreground">
-                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
             {err && <p role="alert" className="mt-1.5 text-center text-xs font-bold text-destructive">{err}</p>}
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Button variant="outline" className="h-11" onClick={onClose} disabled={busy}>Batalkan</Button>
-              <Button className="h-11 font-black" onClick={submit} disabled={busy || pin.length !== 6 || !split?.ok}>
-                {busy ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" />Memproses...</> : <><Check className="mr-1 h-4 w-4" />Konfirmasi Pembelian</>}
+              <Button className="h-11 font-black" onClick={submit} disabled={busy || !split?.ok}>
+                {busy ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" />Memproses...</> : <><Check className="mr-1 h-4 w-4" />Lanjut ke PIN</>}
               </Button>
             </div>
           </>

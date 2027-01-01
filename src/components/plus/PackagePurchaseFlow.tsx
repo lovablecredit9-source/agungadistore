@@ -1,3 +1,4 @@
+import { payWithPin, PIN_MISSING_MESSAGE } from "@/lib/pinPrompt";
 import { useEffect, useRef, useState } from "react";
 import { FunctionsFetchError, FunctionsHttpError } from "@supabase/supabase-js";
 import { motion } from "framer-motion";
@@ -27,7 +28,7 @@ const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString
 /** Benefit paket hanya dari data database; nilai 0 tidak ditampilkan. */
 export function packageBenefits(p: PurchasePackage): string[] {
   if (p.kind === "streak") return p.days ? [`${p.days} Hari Streak`] : [];
-  if (p.kind === "storage") return p.storageMb ? [`+${formatStorage(p.storageMb)} Storage`, "Aktif 30 Hari"] : [];
+  if (p.kind === "storage") return p.storageMb ? [`+${formatStorage(p.storageMb)} Storage`, `Aktif ${p.days || 30} Hari`] : [];
   const out: string[] = [];
   if (p.credits) out.push(`${p.credits} Kredit`);
   if (p.streakDays) out.push(`${p.streakDays} Hari Streak`);
@@ -69,9 +70,6 @@ export default function PackagePurchaseFlow({ pkg, visitorId, defaultSource, onC
   const [voucher, setVoucher] = useState("");
   const [voucherState, setVoucherState] = useState<{ ok: boolean; msg: string } | null>(null);
   const [checking, setChecking] = useState(false);
-  const [pinOpen, setPinOpen] = useState(false);
-  const [pin, setPin] = useState("");
-  const [pinError, setPinError] = useState("");
   const [paying, setPaying] = useState(false);
   const [flowError, setFlowError] = useState("");
   const [success, setSuccess] = useState<{ pkg: PurchasePackage; r: Resp } | null>(null);
@@ -117,20 +115,23 @@ export default function PackagePurchaseFlow({ pkg, visitorId, defaultSource, onC
   };
 
   const pay = async () => {
-    if (!pkg || !visitorId || busyRef.current || pin.length !== 6) return;
-    busyRef.current = true; setPaying(true); setPinError("");
-    const r = await invoke(FN[pkg.kind], {
-      visitorId, packageId: pkg.id, pin, paymentSource: source,
-      voucherCode: voucherState?.ok ? voucher.trim().toUpperCase() : undefined,
-      purchaseRef: refRef.current, requestId: refRef.current,
-    });
+    if (!pkg || !visitorId || !quote || busyRef.current) return;
+    busyRef.current = true; setPaying(true); setFlowError("");
+    const out = await payWithPin(
+      { title: pkg.name, listPrice: quote.price, discount: quote.discount, total: quote.final, source },
+      async (pin) => {
+        const res = await invoke(FN[pkg.kind], {
+          visitorId, packageId: pkg.id, pin, paymentSource: source,
+          voucherCode: voucherState?.ok ? voucher.trim().toUpperCase() : undefined,
+          purchaseRef: refRef.current, requestId: refRef.current,
+        });
+        if (res.error && res.data?.needPin && !res.data?.pinMissing) return { retry: creditErrorMessage(res.error) };
+        return { value: res };
+      });
     busyRef.current = false; setPaying(false);
-    if (r.error) {
-      if (r.data?.needPin) { setPin(""); setPinError(creditErrorMessage(r.error)); return; }
-      setPinOpen(false); setPin(""); setFlowError(creditErrorMessage(r.error));
-      return;
-    }
-    setPin(""); setPinOpen(false);
+    if (out.cancelled) return;
+    const r = out.value;
+    if (r.error) { setFlowError(r.data?.pinMissing ? PIN_MISSING_MESSAGE : creditErrorMessage(r.error)); return; }
     setSuccess({ pkg, r: r.data });
     onClose();
     triggerGameBalanceRefresh();
@@ -146,7 +147,7 @@ export default function PackagePurchaseFlow({ pkg, visitorId, defaultSource, onC
   return (
     <>
       {/* KONFIRMASI */}
-      <Dialog open={!!pkg && !pinOpen} onOpenChange={o => { if (!o && !paying) onClose(); }}>
+      <Dialog open={!!pkg} onOpenChange={o => { if (!o && !paying) onClose(); }}>
         <DialogContent className="max-w-sm w-[calc(100vw-1.5rem)] max-h-[90dvh] overflow-y-auto rounded-2xl">
           <DialogTitle className="flex items-center gap-2"><Icon className="w-5 h-5 text-primary" /> Konfirmasi Pembelian</DialogTitle>
           <DialogDescription className="sr-only">Periksa rincian sebelum membayar</DialogDescription>
@@ -219,33 +220,11 @@ export default function PackagePurchaseFlow({ pkg, visitorId, defaultSource, onC
 
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" className="h-11" onClick={onClose}>Batal</Button>
-                <Button className="h-11 font-bold" disabled={!quote || !plan || plan.insufficient || !!quoteErr}
-                  onClick={() => { setPin(""); setPinError(""); setFlowError(""); setPinOpen(true); }}>🔐 Beli Sekarang</Button>
+                <Button className="h-11 font-bold" disabled={!quote || !plan || plan.insufficient || !!quoteErr || paying}
+                  onClick={() => void pay()}>{paying ? <Loader2 className="h-4 w-4 animate-spin" /> : "🔐 Beli Sekarang"}</Button>
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* PIN */}
-      <Dialog open={pinOpen} onOpenChange={o => { if (!o && !paying) { setPinOpen(false); setPin(""); } }}>
-        <DialogContent className="max-w-sm w-[calc(100vw-1.5rem)] rounded-2xl">
-          <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-primary" /> Konfirmasi Pembayaran</DialogTitle>
-          <DialogDescription>Masukkan PIN 6 digit akun saldo kamu.{quote ? ` Total ${formatRupiah(quote.final)}.` : ""}</DialogDescription>
-          <form className="space-y-3" onSubmit={e => { e.preventDefault(); void pay(); }}>
-            <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} autoFocus aria-label="PIN 6 digit"
-              placeholder="••••••" value={pin} disabled={paying}
-              onChange={e => { setPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setPinError(""); }}
-              className="h-12 text-center font-mono text-xl tracking-[0.6em]" />
-            {pinError && <p role="alert" className="text-xs font-semibold text-destructive">❌ {pinError}</p>}
-            {paying && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Memproses pembayaran...</p>}
-            <div className="grid grid-cols-2 gap-2">
-              <Button type="button" variant="outline" className="h-11" disabled={paying} onClick={() => { setPinOpen(false); setPin(""); }}>Batal</Button>
-              <Button type="submit" className="h-11 font-bold" disabled={pin.length !== 6 || paying}>
-                {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : "🔒 Bayar Sekarang"}
-              </Button>
-            </div>
-          </form>
         </DialogContent>
       </Dialog>
 

@@ -1,3 +1,4 @@
+import { payWithPin } from "@/lib/pinPrompt";
 import { useEffect, useRef, useState } from "react";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -195,47 +196,6 @@ export function VoucherCard({
   );
 }
 
-/* ---------------- PIN field ---------------- */
-export function PinField({ value, onChange, error, disabled, autoFocus = true }: { value: string; onChange: (v: string) => void; error?: string; disabled?: boolean; autoFocus?: boolean }) {
-  const [show, setShow] = useState(false);
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (autoFocus) setTimeout(() => ref.current?.focus(), 80); }, [autoFocus]);
-  return (
-    <div>
-      <label className="text-xs font-semibold flex items-center gap-1.5 mb-1.5" htmlFor="confess-pin"><Lock className="w-3.5 h-3.5" /> Masukkan PIN 6 digit</label>
-      <div className="relative" onClick={() => ref.current?.focus()}>
-        <div className="grid grid-cols-6 gap-1.5" aria-hidden>
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className={`h-11 rounded-xl border flex items-center justify-center text-lg font-black ${error ? "border-destructive" : i === value.length ? "border-primary" : "border-border"} bg-background`}>
-              {value[i] ? (show ? value[i] : "•") : ""}
-            </div>
-          ))}
-        </div>
-        <input
-          ref={ref}
-          id="confess-pin"
-          value={value}
-          onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          type={show ? "text" : "password"}
-          maxLength={6}
-          disabled={disabled}
-          aria-invalid={!!error}
-          aria-label="PIN 6 digit"
-          className="absolute inset-0 opacity-0 w-full h-full cursor-text"
-        />
-      </div>
-      <div className="flex items-center justify-between mt-1.5">
-        <span className="text-[11px] text-destructive min-h-[1em]" role="alert">{error || ""}</span>
-        <button type="button" onClick={() => setShow((v) => !v)} className="text-[11px] text-muted-foreground flex items-center gap-1 hover:text-foreground">
-          {show ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />} {show ? "Sembunyikan" : "Tampilkan"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function Row({ label, value, tone }: { label: string; value: string; tone?: "muted" | "good" | "strong" }) {
   return (
     <div className="flex items-center justify-between gap-3 text-sm">
@@ -247,10 +207,10 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: "mut
 
 /* ---------------- Checkout dialog ---------------- */
 export function ConfessCheckoutDialog({
-  open, onOpenChange, recipients, quote, pin, onPinChange, pinError, onConfirm, loading, loadingLabel, scheduledLabel,
+  open, onOpenChange, recipients, quote, onConfirm, loading, loadingLabel, scheduledLabel,
 }: {
   open: boolean; onOpenChange: (v: boolean) => void; recipients: ConfessRecipient[]; quote: ConfessQuote | null;
-  pin: string; onPinChange: (v: string) => void; pinError?: string; onConfirm: () => void; loading: boolean; loadingLabel: string; scheduledLabel?: string | null;
+  onConfirm: () => void; loading: boolean; loadingLabel: string; scheduledLabel?: string | null;
 }) {
   const names = recipients.filter((r) => r.phone.trim()).map((r) => r.name || maskConfessPhone(normalizeConfessPhone(r.phone) || r.phone));
   const total = quote?.total || 0;
@@ -285,10 +245,9 @@ export function ConfessCheckoutDialog({
           {insufficient && (
             <p className="text-xs text-destructive flex items-start gap-1"><AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> Saldo kamu {rupiahC(quote?.balance)}, sedangkan pembayaran membutuhkan {rupiahC(total)}.</p>
           )}
-          {total > 0 && !insufficient && <PinField value={pin} onChange={onPinChange} error={pinError} disabled={loading} />}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>Batal</Button>
-            <Button type="button" onClick={onConfirm} disabled={loading || insufficient || (total > 0 && pin.length !== 6)} aria-busy={loading}>
+            <Button type="button" onClick={onConfirm} disabled={loading || insufficient} aria-busy={loading}>
               {loading ? <><Loader2 className="w-4 h-4 mr-1 animate-spin" /> {loadingLabel}</> : total > 0 ? (scheduledLabel ? "Bayar & Jadwalkan" : "Bayar & Kirim") : (scheduledLabel ? "Jadwalkan" : "Kirim Gratis")}
             </Button>
           </div>
@@ -346,14 +305,13 @@ export function ConfessSuccessDialog({ result, onClose, onOpenChat }: { result: 
 /* ---------------- Confess 15 subscription checkout ---------------- */
 export function SubCheckoutDialog({ open, onOpenChange, visitorId, onDone }: { open: boolean; onOpenChange: (v: boolean) => void; visitorId: string; onDone: () => void }) {
   const [status, setStatus] = useState<{ balance: number | null; price: number; days: number; active: boolean; expires_at: string | null } | null>(null);
-  const [pin, setPin] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
   const refRef = useRef<string>("");
 
   useEffect(() => {
     if (!open) return;
-    setPin(""); setErr("");
+    setErr("");
     refRef.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
     callConfessFn<SubStatus>("confess-number-sub", { action: "status", visitor_id: visitorId }).then(({ data }) => {
       setStatus({ balance: data?.balance ?? null, price: data?.price ?? 10000, days: data?.days ?? 30, active: !!data?.active, expires_at: data?.expires_at || null });
@@ -365,12 +323,17 @@ export function SubCheckoutDialog({ open, onOpenChange, visitorId, onDone }: { o
   const insufficient = balance != null && balance < price;
 
   const pay = async () => {
-    if (loading || pin.length !== 6) return;
+    if (loading) return;
     setLoading(true); setErr("");
-    const { ok, data } = await callConfessFn<{ code?: string }>("confess-number-sub", { action: "buy", visitor_id: visitorId, pin, requestRef: refRef.current });
+    const out = await payWithPin({ title: `Confess 15 · ${status?.days ?? 30} hari`, total: price, source: "main" }, async (pin) => {
+      const res = await callConfessFn<{ code?: string; needPin?: boolean; pinMissing?: boolean }>("confess-number-sub", { action: "buy", visitor_id: visitorId, pin, requestRef: refRef.current });
+      if (!res.ok && (res.data?.code === "pin" || (res.data?.needPin && !res.data?.pinMissing))) return { retry: "PIN salah. Silakan coba lagi." };
+      return { value: res };
+    });
     setLoading(false);
-    setPin("");
-    if (!ok) { setErr(data?.code === "pin" ? "PIN salah. Silakan coba lagi." : (data?.error || "Pembayaran gagal")); return; }
+    if (out.cancelled) return;
+    const { ok, data } = out.value;
+    if (!ok) { setErr(data?.error || "Pembayaran gagal"); return; }
     onOpenChange(false);
     onDone();
   };
@@ -391,12 +354,10 @@ export function SubCheckoutDialog({ open, onOpenChange, visitorId, onDone }: { o
         </div>
         {insufficient ? (
           <p className="text-xs text-destructive">Saldo kamu {rupiahC(balance)}, sedangkan pembayaran membutuhkan {rupiahC(price)}.</p>
-        ) : (
-          <PinField value={pin} onChange={(v) => { setPin(v); setErr(""); }} error={err} disabled={loading} />
-        )}
+        ) : err ? <p role="alert" className="text-xs font-semibold text-destructive">{err}</p> : null}
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>Batalkan</Button>
-          <Button type="button" onClick={pay} disabled={loading || insufficient || pin.length !== 6 || balance == null}>
+          <Button type="button" onClick={pay} disabled={loading || insufficient || balance == null}>
             {loading ? <><Loader2 className="w-4 h-4 mr-1 animate-spin" /> Memverifikasi…</> : `Bayar ${rupiahC(price)}`}
           </Button>
         </div>

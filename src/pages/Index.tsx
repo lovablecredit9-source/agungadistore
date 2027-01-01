@@ -2420,6 +2420,13 @@ const Index = () => {
     setTab("seller");
   }
 
+  /** Buka tab Musik langsung di bagian Storage; buy = sekaligus buka pilihan paket. */
+  function openMusicStorage(buy: boolean) {
+    setTab("musik" as Tab);
+    setMusicSubTab("playlist");
+    window.setTimeout(() => window.dispatchEvent(new CustomEvent("music:control", { detail: { action: buy ? "open-storage" : "view-storage" } })), 60);
+  }
+
   function openTab(nextTab: Tab) {
     if (nextTab === "firepass" && !isBalanceLoggedIn) {
       toast({
@@ -2909,9 +2916,13 @@ const Index = () => {
 
         {tab === "beranda" && (
           <div className="space-y-5 animate-fade-in">
-            <HomeHeroBanner onExplore={() => openTab("produk" as Tab)} />
-            <NewYearCountdown onShop={() => openTab("produk" as Tab)} />
-            <PremiumHome user={userBalance} onOpen={(t) => t.path ? navigate(t.path) : openTab(t.tab as Tab)} onShowAll={() => setShowAllFeatures(true)} />
+            <PremiumHome user={userBalance} onShowAll={() => setShowAllFeatures(true)}
+              banner={<><HomeHeroBanner onExplore={() => openTab("produk" as Tab)} /><NewYearCountdown onShop={() => openTab("produk" as Tab)} /></>}
+              onOpen={(t) => {
+                if (t.path) { navigate(t.path); return; }
+                if (t.music) { openMusicStorage(t.music === "buy"); return; }
+                openTab(t.tab as Tab);
+              }} />
             {/* Satu promo dari sistem: postingan admin terbaru (tidak ada promo jika belum ada postingan). */}
             {adminPosts.length > 0 && (
               <section aria-label="Pengumuman toko" className="mx-auto max-w-[1400px] space-y-2.5">
@@ -4333,6 +4344,8 @@ const Index = () => {
                   visitorId={userBalance.visitor_id}
                   avatarUrl={(userBalance as any).avatar_url}
                   onGo={(t) => { if (banned) return; setTab(t as Tab); }}
+                  bonusBalance={Number((userBalance as any).bonus_balance) || 0}
+                  onStorage={(buy) => { if (banned) return; openMusicStorage(buy); }}
                   onOpenTx={(id) => { if (banned) return; const t = balanceTransactions.find((x) => x.id === id); if (t) setSelectedTransaction(t); }}
                   onOpenDeposit={(id) => { if (banned) return; const d = deposits.find((x) => x.id === id); if (d) setSelectedDeposit(d); }}
             />
@@ -7827,9 +7840,8 @@ const Index = () => {
         const close = () => { if (pinBusy) return; setShowPinVerify(false); setPendingPurchase(null); setPinVerifyInput(""); setPinError(""); };
         return (
           <PaymentPinModal
-            productTitle={`${p.title}${pendingPurchase.quantity > 1 ? ` ×${pendingPurchase.quantity}` : ""}`}
-            total={total}
-            balanceAfter={userBalance ? (userBalance.balance || 0) - total : null}
+            context={{ title: p.title, quantity: pendingPurchase.quantity, listPrice: base, discount: base - total, discountLabel: "Diskon voucher", total, source: "main" }}
+            balances={userBalance ? { main: Number(userBalance.balance || 0), game: null } : null}
             pin={pinVerifyInput}
             onPinChange={v => { setPinVerifyInput(v); if (pinError) setPinError(""); }}
             onConfirm={confirmPinAndBuy}

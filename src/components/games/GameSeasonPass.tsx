@@ -1,3 +1,4 @@
+import { invokePaid } from "@/lib/pinPrompt";
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Star, Lock, Check, Crown, Loader2, Wallet, Gem, Coins, Sparkles } from "lucide-react";
@@ -28,7 +29,6 @@ export default function GameSeasonPass({ visitorId }: Props) {
   const [previews, setPreviews] = useState<TierPreview[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [showBuy, setShowBuy] = useState(false);
-  const [pin, setPin] = useState("");
   const [revealSlot, setRevealSlot] = useState<{ tier: number; slot: SlotResult; awarded: number; label: string } | null>(null);
 
   useEffect(() => { if (visitorId) load(); }, [visitorId]);
@@ -62,14 +62,15 @@ export default function GameSeasonPass({ visitorId }: Props) {
 
   async function buyPremium(source: "balance" | "gems" | "coins") {
     if (!visitorId) return;
-    if (source === "balance" && !pin.trim()) { toast({ title: "PIN diperlukan", variant: "destructive" }); return; }
     setBusy(`buy_${source}`);
-    const { data, error } = await supabase.functions.invoke("season-pass-purchase", {
-      body: { action: "buy_premium", visitorId, source, pin: pin.trim() },
-    });
+    const body = { action: "buy_premium", visitorId, source };
+    const { data, error } = source === "balance"
+      ? await invokePaid("season-pass-purchase", body, { title: "Premium Season Pass", total: 25000, source: "main", note: "Harga akhir dihitung server." })
+      : await supabase.functions.invoke("season-pass-purchase", { body });
     setBusy(null);
+    if (data?.cancelled) return;
     if (error || data?.error) { toast({ title: "Gagal beli", description: data?.error || error?.message, variant: "destructive" }); return; }
-    setPass(data.pass); setShowBuy(false); setPin("");
+    setPass(data.pass); setShowBuy(false);
     toast({ title: "👑 Premium Pass aktif!", description: "Reward premium kini bisa diklaim." });
     load();
   }
@@ -205,8 +206,6 @@ export default function GameSeasonPass({ visitorId }: Props) {
               {busy === "buy_balance" && <Loader2 className="w-4 h-4 animate-spin text-white" />}
             </div>
           </button>
-          <Input type="password" inputMode="numeric" placeholder="Masukkan PIN saldo" value={pin} onChange={(e) => setPin(e.target.value)}
-            className="bg-black/40 border-cyan-500/30 text-white text-center" />
 
           <button onClick={() => buyPremium("gems")} disabled={!!busy} className="w-full p-3 rounded-xl bg-gradient-to-r from-pink-500/30 to-purple-600/30 border border-pink-400/40 text-left disabled:opacity-50">
             <div className="flex items-center gap-2">

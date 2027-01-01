@@ -1,3 +1,4 @@
+import { invokePaid, type PayContext } from "@/lib/pinPrompt";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getVisitorId as getBillingVisitorId } from "@/lib/visitor-id";
@@ -106,7 +107,6 @@ export function AnonGiftDialog({
   const [target, setTarget] = useState<FoundUser | null>(null);
   const [planCode, setPlanCode] = useState("week");
   const [method, setMethod] = useState<"saldo" | "gem">("saldo");
-  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [searched, setSearched] = useState(false);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
@@ -115,10 +115,9 @@ export function AnonGiftDialog({
   if (!open) return null;
   const plan = list.find((p) => p.code === planCode) || list[0];
 
-  async function call(body: Record<string, unknown>) {
-    const { data, error } = await supabase.functions.invoke("anon-premium", {
-      body: { visitorId, billingVisitorId: getBillingVisitorId(), ...body },
-    });
+  async function call(body: Record<string, unknown>, pay?: PayContext) {
+    const full = { visitorId, billingVisitorId: getBillingVisitorId(), ...body };
+    const { data, error } = pay ? await invokePaid("anon-premium", full, pay) : await supabase.functions.invoke("anon-premium", { body: full });
     if (error) {
       let msg = error.message;
       try {
@@ -127,6 +126,7 @@ export function AnonGiftDialog({
       } catch { /* abaikan */ }
       throw new Error(msg);
     }
+    if ((data as { cancelled?: boolean })?.cancelled) return { cancelled: true } as Record<string, unknown>;
     if ((data as { error?: string })?.error) throw new Error((data as { error: string }).error);
     return data as Record<string, unknown>;
   }
@@ -146,16 +146,16 @@ export function AnonGiftDialog({
 
   async function doGift() {
     if (!target) return toast.error("Pilih penerima dulu");
-    if (method === "saldo" && !/^\d{6}$/.test(pin)) return toast.error("Masukkan PIN 6 digit");
     setBusy(true);
     try {
-      const d = await call({ action: "gift", targetVisitorId: target.visitor_id, plan: planCode, method, pin });
+      const d = await call({ action: "gift", targetVisitorId: target.visitor_id, plan: planCode, method },
+        method === "saldo" ? { title: `Gift Anon Chat Premium ${plan.name} untuk ${target.name}`, total: plan.price, source: "main" } : undefined);
+      if (d.cancelled) return;
       setInvoice({
         trx_id: String(d.trx_id), target_name: String(d.target_name), plan_name: String(d.plan_name),
         days: Number(d.days), expires_at: String(d.expires_at), price: Number(d.price),
         method: String(d.method), at: new Date().toISOString(),
       });
-      setPin("");
       toast.success(`🎁 Gift terkirim ke ${d.target_name}`);
       onSuccess?.();
     } catch (e) {
@@ -297,12 +297,6 @@ export function AnonGiftDialog({
                       </button>
                     ))}
                   </div>
-
-                  {method === "saldo" && (
-                    <input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                      inputMode="numeric" placeholder="PIN 6 digit"
-                      className="w-full bg-white/5 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white tracking-[0.4em] outline-none focus:border-amber-400/60" />
-                  )}
 
                   <button onClick={doGift} disabled={busy}
                     className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-fuchsia-600 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60">

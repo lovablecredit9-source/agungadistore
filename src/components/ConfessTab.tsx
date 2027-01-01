@@ -1,3 +1,4 @@
+import { payWithPin, wrongPinMessage } from "@/lib/pinPrompt";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -1303,7 +1304,6 @@ function ComposeView({ visitorId, onBack, onSent, onOpenChat }: {
   const phones = recipients.map((r) => r.phone);
   const [senderName, setSenderName] = useState("");
   const [message, setMessage] = useState("");
-  const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [loading, setLoading] = useState(false);
   const [moodTag, setMoodTag] = useState<string>("");
@@ -1375,7 +1375,6 @@ function ComposeView({ visitorId, onBack, onSent, onOpenChat }: {
   const [quoteError, setQuoteError] = useState("");
   const [useFreeSend, setUseFreeSend] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [pinError, setPinError] = useState("");
   const [loadingLabel, setLoadingLabel] = useState("Memproses…");
   const [sendResult, setSendResult] = useState<ConfessSendResult | null>(null);
   const [promo, setPromo] = useState<{ enabled?: boolean; milestones?: string; paid_purchases?: number; free_sends_available?: number; next_expiry?: string | null } | null>(null);
@@ -1474,15 +1473,13 @@ function ComposeView({ visitorId, onBack, onSent, onOpenChat }: {
   function openCheckout() {
     const err = validateBeforeCheckout();
     if (err) { toast({ title: "Belum bisa lanjut", description: err, variant: "destructive" }); return; }
-    setPin(""); setPinError("");
     setCheckoutOpen(true);
   }
 
   async function submit() {
     if (submittingRef.current) return; // anti double click
-    if (total > 0 && !/^\d{6}$/.test(pin)) { setPinError("Masukkan PIN 6 digit"); return; }
     submittingRef.current = true;
-    setLoading(true); setPinError("");
+    setLoading(true);
     try {
       const trxId = draftTrxId || generateConfessTrxId();
       let outgoingMedia: { url: string; type: string; name: string; mime?: string; size: number } | null = null;
@@ -1494,7 +1491,7 @@ function ComposeView({ visitorId, onBack, onSent, onOpenChat }: {
       }
       setLoadingLabel(total > 0 ? "Memverifikasi pembayaran…" : "Memproses Confess…");
       const deviceFingerprint = (typeof window !== "undefined" && (localStorage.getItem("device_fp_v1") || getVisitorId())) || "";
-      const { ok, data } = await callConfessFn<any>("send-confession", {
+      const send = (pin: string) => callConfessFn<any>("send-confession", {
         visitorId, senderName: senderName.trim(), message: message.trim(), trxId,
         phones: cleanPhones, names: namesMap, pin, deviceFingerprint,
         moodTag: moodTag || undefined, shareToWall,
@@ -1503,11 +1500,24 @@ function ComposeView({ visitorId, onBack, onSent, onOpenChat }: {
         mediaUrl: outgoingMedia?.url, mediaType: outgoingMedia?.type, mediaName: outgoingMedia?.name,
         mediaMime: outgoingMedia?.mime, mediaSize: outgoingMedia?.size,
       });
-      setPin("");
+      let sent: Awaited<ReturnType<typeof send>>;
+      if (total > 0) {
+        const normal = Number(quote?.price_normal) || 0;
+        const out = await payWithPin(
+          { title: `Confess ke ${validRecipients.length} penerima`, quantity: validRecipients.length, listPrice: normal || undefined, discount: Math.max(0, normal - total), total, source: "main" },
+          async (p) => {
+            const res = await send(p);
+            const m = res.data?.error || "";
+            if (!res.ok && (res.data?.code === "pin" || /PIN salah/i.test(m))) return { retry: "PIN salah. Silakan coba lagi." };
+            if (!res.ok && res.data?.needPin && !res.data?.pinMissing) return { retry: m || "PIN salah" };
+            return { value: res };
+          });
+        if (out.cancelled) return;
+        sent = out.value;
+      } else sent = await send("");
+      const { ok, data } = sent;
       if (!ok) {
         const msg = data?.error || "Gagal kirim";
-        if (data?.code === "pin" || /PIN salah/i.test(msg)) { setPinError("PIN salah. Silakan coba lagi."); return; }
-        if (data?.needPin || data?.code === "need_pin") { setPinError(msg); return; }
         setCheckoutOpen(false);
         if (data?.needSubscription || data?.need_subscription) setSubOpen(true);
         toast({ title: "Confess belum terkirim", description: `${msg} Saldo tidak dipotong.`, variant: "destructive" });
@@ -1878,9 +1888,6 @@ function ComposeView({ visitorId, onBack, onSent, onOpenChat }: {
         onOpenChange={setCheckoutOpen}
         recipients={validRecipients}
         quote={quote}
-        pin={pin}
-        onPinChange={(v) => { setPin(v); setPinError(""); }}
-        pinError={pinError}
         onConfirm={submit}
         loading={loading}
         loadingLabel={loadingLabel}
@@ -2592,7 +2599,6 @@ function VoiceRecorderButton({ onRecorded, disabled }: { onRecorded: (file: File
 /* ------------- REVEAL IDENTITY BUTTON ------------- */
 function RevealButton({ thread, visitorId }: { thread: Thread; visitorId: string }) {
   const [open, setOpen] = useState(false);
-  const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<any>(null);
 
@@ -2611,17 +2617,22 @@ function RevealButton({ thread, visitorId }: { thread: Thread; visitorId: string
   const myRequest = (status?.as_requester || []).find((x: any) => x.thread_id === thread.id);
 
   async function submitReveal() {
-    if (!/^\d{6}$/.test(pin)) { toast({ title: "PIN 6 digit", variant: "destructive" }); return; }
     setLoading(true);
     try {
       const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/public-api?endpoint=confess_reveal_request`;
-      const r = await fetch(url, { method: "POST", headers: { "x-api-key": PUBLIC_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: thread.id, requester_visitor_id: visitorId, pin }) });
-      const j = await r.json();
+      const out = await payWithPin({ title: "Reveal Identitas (escrow)", total: 5000, source: "main", note: "Saldo ditahan. Refund 100% bila pengirim menolak." }, async (pin) => {
+        const r = await fetch(url, { method: "POST", headers: { "x-api-key": PUBLIC_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: thread.id, requester_visitor_id: visitorId, pin }) });
+        const j = await r.json();
+        const wrong = wrongPinMessage(j);
+        return wrong ? { retry: wrong } : { value: j };
+      });
+      if (out.cancelled) return;
+      const j = out.value;
       if (j?.error) throw new Error(j.error);
       toast({ title: "🔓 Permintaan terkirim", description: "Saldo Rp 5.000 ditahan. Refund 100% jika pengirim menolak." });
       sendAdminWaNotif("confess_purchase", { jenis: "Buka Identitas", biaya: "Rp 5.000" }, visitorId);
 
-      setOpen(false); setPin("");
+      setOpen(false);
       loadStatus();
     } catch (e: any) {
       toast({ title: "Gagal", description: e?.message || "Error", variant: "destructive" });
@@ -2670,10 +2681,6 @@ function RevealButton({ thread, visitorId }: { thread: Thread; visitorId: string
             <div className="rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/30 p-3 text-[11px] space-y-1.5">
               <div className="flex justify-between"><span>Biaya escrow</span><b>Rp 5.000</b></div>
               <div className="text-muted-foreground">Saldo ditahan. Jika disetujui → diberikan ke pengirim. Jika ditolak → <b className="text-emerald-600">refund 100%</b>.</div>
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold flex items-center gap-1 mb-1"><Lock className="w-3 h-3" /> PIN 6 Digit</label>
-              <Input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" placeholder="••••••" maxLength={6} />
             </div>
             <Button onClick={submitReveal} disabled={loading} className="w-full rounded-xl bg-gradient-to-r from-fuchsia-500 to-pink-500">
               {loading ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Eye className="w-4 h-4 mr-1" />} Kirim Permintaan

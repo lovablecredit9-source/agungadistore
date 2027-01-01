@@ -1,3 +1,4 @@
+import { invokePaid } from "@/lib/pinPrompt";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Check, Clock3, Flame, Gamepad2, Gem, Gift, Loader2, Lock, Music2, ShoppingBag, Sparkles, Target, Ticket, Trophy, Clover, CalendarDays, Rocket, Zap, Crown, ShieldCheck } from "lucide-react";
@@ -328,7 +329,6 @@ export default function QuestMissionTab({ visitorId, isLoggedIn = false, onNavig
   const [claimingAll, setClaimingAll] = useState(false);
   const [buyingPlan, setBuyingPlan] = useState<string | null>(null);
   const [pinPlan, setPinPlan] = useState<PremiumPlan | null>(null);
-  const [pin, setPin] = useState("");
   const [countdown, setCountdown] = useState(getResetCountdown());
   const [weeklyCountdown, setWeeklyCountdown] = useState(getWeeklyCountdown());
   const [monthlyCountdown, setMonthlyCountdown] = useState(getMonthlyCountdown());
@@ -673,16 +673,16 @@ export default function QuestMissionTab({ visitorId, isLoggedIn = false, onNavig
       onNavigate?.("saldo");
       return;
     }
-    if (pin.length !== 6) return toast({ title: "PIN harus 6 digit", variant: "destructive" });
     setBuyingPlan(pinPlan.id);
     try {
-      const { data, error } = await supabase.functions.invoke("premium-quest", {
-        body: { action: "purchase", visitorId, planId: pinPlan.id, pin, deviceKey: getQuestDeviceKey() },
-      });
+      const price = Number(pinPlan.price_balance || pinPlan.price_saldo_in) || undefined;
+      const { data, error } = await invokePaid("premium-quest",
+        { action: "purchase", visitorId, planId: pinPlan.id, deviceKey: getQuestDeviceKey() },
+        { title: `Premium Quest ${pinPlan.name}`, total: price, source: "auto" });
+      if ((data as any)?.cancelled) return;
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message || "Pembelian gagal");
       toast({ title: premiumInfo.is_active ? "👑 Premium Quest diperpanjang" : "👑 Premium Quest aktif", description: `${pinPlan.name} berhasil.` });
       setPinPlan(null);
-      setPin("");
       loadPremium();
       triggerGameBalanceRefresh();
     } catch (error) {
@@ -834,7 +834,7 @@ export default function QuestMissionTab({ visitorId, isLoggedIn = false, onNavig
                 </div>
                 <p className="mt-1 text-sm font-black text-primary">{formatSaldoIn(plan.price_balance || plan.price_saldo_in)}</p>
                 <p className="line-clamp-2 text-[10px] text-muted-foreground">{plan.description}</p>
-                <Button size="sm" onClick={() => { setPinPlan(plan); setPin(""); }} disabled={buyingPlan === plan.id} className="mt-2 h-8 w-full text-[10px] font-black">
+                <Button size="sm" onClick={() => setPinPlan(plan)} disabled={buyingPlan === plan.id} className="mt-2 h-8 w-full text-[10px] font-black">
                   {premiumInfo.is_active ? "Perpanjang" : "Beli"}
                 </Button>
               </div>
@@ -1021,21 +1021,10 @@ export default function QuestMissionTab({ visitorId, isLoggedIn = false, onNavig
                 <p className="text-xs text-muted-foreground">Harga {formatSaldoIn(pinPlan.price_balance || pinPlan.price_saldo_in)}. Saldo IN dipakai dulu jika ada, lalu saldo biasa.</p>
               </div>
             </div>
-            <div className="mt-4 space-y-2">
-              <label className="text-[11px] font-black text-muted-foreground">PIN Saldo 6 Digit</label>
-              <input
-                value={pin}
-                onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                inputMode="numeric"
-                type="password"
-                className="h-11 w-full rounded-2xl border bg-background px-3 text-center text-lg font-black tracking-[0.35em] outline-none focus:ring-2 focus:ring-primary"
-                placeholder="••••••"
-              />
-            </div>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Button variant="outline" disabled={!!buyingPlan} onClick={() => setPinPlan(null)}>Batal</Button>
-              <Button disabled={!!buyingPlan || pin.length !== 6} onClick={submitPremiumPurchase} className="font-black">
-                {buyingPlan ? <Loader2 className="h-4 w-4 animate-spin" /> : "Bayar"}
+              <Button disabled={!!buyingPlan} onClick={submitPremiumPurchase} className="font-black">
+                {buyingPlan ? <Loader2 className="h-4 w-4 animate-spin" /> : "Lanjut ke PIN"}
               </Button>
             </div>
           </div>

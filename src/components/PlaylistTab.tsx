@@ -32,6 +32,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import DeviceInfoCard from "@/components/DeviceInfoCard";
 import { LyricsCard, FullscreenLyrics } from "@/components/music/CinematicLyrics";
 import MusicStoragePurchase, { MusicStorageBanner } from "@/components/music/MusicStoragePurchase";
+import MusicStorageList from "@/components/music/MusicStorageList";
+import { toStoragePkg, type StoragePkg } from "@/components/music/musicStorageLogic";
 
 interface Song {
   id: string;
@@ -451,6 +453,7 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
   const [storagePlans, setStoragePlans] = useState<StoragePlan[]>([]);
+  const [storagePkgs, setStoragePkgs] = useState<StoragePkg[]>([]);
   const [selectedPlanIndex, setSelectedPlanIndex] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // Nilai terbaru untuk listener audio yang dibuat sekali per lagu (hindari closure basi).
@@ -604,6 +607,7 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
 
   async function fetchStoragePlans() {
     const { data } = await supabase.from("storage_packages" as any).select("*").eq("is_active", true).order("sort_order", { ascending: true });
+    if (data && (data as any[]).length === 0) setStoragePkgs([]);
     if (data && (data as any[]).length > 0) {
       setStoragePlans((data as any[]).map((p: any) => ({
         id: p.id,
@@ -612,6 +616,7 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
         addBytes: p.storage_mb * 1024 * 1024,
         pricePerMonth: p.price,
       })));
+      setStoragePkgs((data as any[]).map(toStoragePkg));
     }
   }
   useEffect(() => {
@@ -1276,7 +1281,8 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
       if (action === "next") controlRef.current.playNext();
       else if (action === "prev") controlRef.current.playPrev();
       else if (action === "seek" && audio && typeof value === "number" && Number.isFinite(value)) audio.currentTime = Math.max(0, value);
-      else if (action === "open-storage") setUpgradeOpen(true);
+      else if (action === "open-storage") { setActiveView("storage"); setUpgradeOpen(true); }
+      else if (action === "view-storage") setActiveView("storage");
       else if (action === "open-liked") setActiveView("liked");
       else if (action === "open-playlists") setActiveView("myplaylists");
       else if (action === "open-all") setActiveView("playlist");
@@ -2292,35 +2298,7 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
             </CardContent>
           </Card>
 
-          {/* Redeemed Storage History */}
-          {redeemedStorages.length > 0 && (
-            <Card className="border-primary/20">
-              <CardContent className="p-4 space-y-2">
-                <p className="text-xs font-bold flex items-center gap-1.5"><HardDrive className="w-4 h-4 text-primary" /> Penyimpanan dari Voucher</p>
-                {redeemedStorages.map(rs => {
-                  const isExpired = rs.expires_at && new Date(rs.expires_at) < new Date();
-                  const storageMb = rs.storage_mb;
-                  const label = storageMb >= 1024 * 1024 ? `${(storageMb / (1024 * 1024)).toFixed(0)} TB` : storageMb >= 1024 ? `${(storageMb / 1024).toFixed(0)} GB` : `${storageMb} MB`;
-                  const daysLeft = rs.expires_at ? Math.max(0, Math.ceil((new Date(rs.expires_at).getTime() - Date.now()) / (1000 * 60 * 60 * 24))) : null;
-                  return (
-                    <div key={rs.id} className={`flex items-center justify-between text-[11px] rounded-lg px-3 py-2 border ${isExpired ? "bg-destructive/5 border-destructive/20 opacity-60" : "bg-primary/5 border-primary/10"}`}>
-                      <div>
-                        <span className="font-bold">+{label}</span>
-                        <span className="text-muted-foreground ml-1">• {rs.voucher_code}</span>
-                      </div>
-                      <div className="text-[10px] flex items-center gap-1">
-                        {isExpired
-                          ? <span className="text-destructive font-bold">Expired</span>
-                          : daysLeft !== null
-                            ? <><Clock className="w-3 h-3 text-muted-foreground" /><span className={`font-semibold ${daysLeft <= 3 ? "text-destructive" : "text-muted-foreground"}`}>{daysLeft}h lagi</span></>
-                            : <span className="text-muted-foreground">Permanen</span>}
-                      </div>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          )}
+          <MusicStorageList rows={redeemedStorages as any[]} membershipMb={membershipStorageMb} />
 
           {activeSubs.length > 0 && (
             <Card className="border-primary/20">
@@ -2363,7 +2341,7 @@ const PlaylistTab = ({ onPlaybackChange, onTogglePlay, onOpenFullPlayer, onPlayE
       <MusicStoragePurchase
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        packages={storagePlans.map(p => ({ id: p.id, name: p.name, storage_mb: p.storage_mb, price: p.pricePerMonth }))}
+        packages={storagePkgs}
         currentMaxBytes={maxBytes}
         usedBytes={downloadedStorage}
         getVisitorId={getVisitorIdSafe}

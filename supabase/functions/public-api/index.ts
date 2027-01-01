@@ -921,7 +921,11 @@ Deno.serve(async (req) => {
 
         let packageId = body.package_id;
         if (!packageId && package_name) {
-          const { data: pkgs } = await supabase.from("storage_packages").select("id, name").eq("is_active", true).ilike("name", `%${package_name}%`).limit(1);
+          // Beberapa paket bernama sama tetapi berbeda durasi: pakai durasi yang diminta, bawaan yang terpendek.
+          const wantDays = Number(body.duration_days) || 0;
+          let pq = supabase.from("storage_packages").select("id, name").eq("is_active", true).ilike("name", `%${package_name}%`);
+          if (wantDays > 0) pq = pq.eq("duration_days", wantDays);
+          const { data: pkgs } = await pq.order("duration_days", { ascending: true }).order("sort_order", { ascending: true }).limit(1);
           if (!pkgs?.length) return new Response(JSON.stringify({ error: `Paket storage '${package_name}' tidak ditemukan` }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
           packageId = pkgs[0].id;
         }

@@ -25,6 +25,9 @@ interface PackageItem {
   unlimited_days?: number;
   days?: number;
   storage_mb?: number;
+  duration_days?: number;
+  is_recommended?: boolean;
+  is_best_value?: boolean;
   is_active: boolean;
   sort_order: number;
 }
@@ -200,6 +203,18 @@ export default function AdminPromoTab() {
                       <Input type="number" value={editForm.storage_mb || 0} onChange={e => setEditForm((f: any) => ({ ...f, storage_mb: parseInt(e.target.value) || 0 }))} className="text-xs h-8" />
                     </div>
                   )}
+                  {type === "storage" && (
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-muted-foreground">Durasi (hari)</label>
+                      <Input type="number" min={1} value={editForm.duration_days || 30} onChange={e => setEditForm((f: any) => ({ ...f, duration_days: Math.max(1, parseInt(e.target.value) || 30) }))} className="text-xs h-8" />
+                    </div>
+                  )}
+                  {type === "storage" && (
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-muted-foreground">Urutan tampil</label>
+                      <Input type="number" value={editForm.sort_order ?? 0} onChange={e => setEditForm((f: any) => ({ ...f, sort_order: parseInt(e.target.value) || 0 }))} className="text-xs h-8" />
+                    </div>
+                  )}
                   <div className="space-y-1">
                     <label className="text-[10px] text-muted-foreground">Harga (Rp)</label>
                     <Input type="number" value={editForm.price || 0} onChange={e => setEditForm((f: any) => ({ ...f, price: parseInt(e.target.value) || 0 }))} className="text-xs h-8" />
@@ -212,6 +227,12 @@ export default function AdminPromoTab() {
                     {editForm.is_unlimited && (
                       <Input type="number" placeholder="Hari" value={editForm.unlimited_days || 0} onChange={e => setEditForm((f: any) => ({ ...f, unlimited_days: parseInt(e.target.value) || 0 }))} className="text-xs h-8 w-20" />
                     )}
+                  </div>
+                )}
+                {type === "storage" && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <label className="flex items-center gap-2 text-xs"><Switch checked={!!editForm.is_recommended} onCheckedChange={v => setEditForm((f: any) => ({ ...f, is_recommended: v }))} /> Badge Recommended</label>
+                    <label className="flex items-center gap-2 text-xs"><Switch checked={!!editForm.is_best_value} onCheckedChange={v => setEditForm((f: any) => ({ ...f, is_best_value: v }))} /> Badge Best Value</label>
                   </div>
                 )}
                 <div className="flex gap-2">
@@ -277,6 +298,12 @@ export default function AdminPromoTab() {
               <Input type="number" value={newForm.storage_mb || ""} onChange={e => setNewForm((f: any) => ({ ...f, storage_mb: parseInt(e.target.value) || 0 }))} className="text-xs h-8" />
             </div>
           )}
+          {type === "storage" && (
+            <div className="space-y-1">
+              <label className="text-[10px] text-muted-foreground">Durasi (hari)</label>
+              <Input type="number" min={1} placeholder="30" value={newForm.duration_days || ""} onChange={e => setNewForm((f: any) => ({ ...f, duration_days: parseInt(e.target.value) || 0 }))} className="text-xs h-8" />
+            </div>
+          )}
           <div className="space-y-1">
             <label className="text-[10px] text-muted-foreground">Harga (Rp)</label>
             <Input type="number" value={newForm.price || ""} onChange={e => setNewForm((f: any) => ({ ...f, price: parseInt(e.target.value) || 0 }))} className="text-xs h-8" />
@@ -305,6 +332,7 @@ export default function AdminPromoTab() {
             } else {
               base.name = newForm.name || "";
               base.storage_mb = newForm.storage_mb || 0;
+              base.duration_days = Math.max(1, newForm.duration_days || 30);
             }
             handleAdd(table, base);
           }} className="text-xs gap-1"><Check className="w-3 h-3" /> Tambah</Button>
@@ -358,13 +386,13 @@ export default function AdminPromoTab() {
           <CardTitle className="text-base flex items-center gap-2">
             <HardDrive className="w-5 h-5 text-green-500" /> Paket Penyimpanan Musik
           </CardTitle>
-          <p className="text-xs text-muted-foreground">Tambah, edit, atau hapus paket upgrade storage.</p>
+          <p className="text-xs text-muted-foreground">Atur kapasitas, durasi, harga, urutan tampil dan badge. Paket dengan kapasitas sama tampil sebagai pilihan durasi.</p>
         </CardHeader>
         <CardContent className="space-y-3">
           {renderPackageList(
             storagePkgs, "storage_packages", "storage",
             item => item.name || "",
-            item => `${(item.storage_mb || 0) >= 1024 ? `${((item.storage_mb || 0) / 1024).toFixed(0)}GB` : `${item.storage_mb}MB`} - Rp${item.price.toLocaleString("id-ID")}`,
+            item => `${(item.storage_mb || 0) >= 1024 ? `${((item.storage_mb || 0) / 1024).toFixed(0)}GB` : `${item.storage_mb}MB`} · ${item.duration_days || 30} hari · Rp${item.price.toLocaleString("id-ID")}${item.is_recommended ? " · Recommended" : ""}${item.is_best_value ? " · Best Value" : ""}`,
           )}
           {renderAddForm("storage", "storage_packages", storagePkgs.length > 0 ? Math.max(...storagePkgs.map(p => p.sort_order)) : 0)}
         </CardContent>

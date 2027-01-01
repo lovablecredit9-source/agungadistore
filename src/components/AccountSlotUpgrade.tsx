@@ -1,3 +1,4 @@
+import { payWithPin, wrongPinMessage } from "@/lib/pinPrompt";
 import { useState } from "react";
 import { useServerFn } from "@/lib/server-fn-compat";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,6 @@ export default function AccountSlotUpgrade({ visitorId, status, onUpdated }: Pro
   const buy = useServerFn(buyAccountSlots);
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<(typeof PLANS)[number]["id"]>("1m");
-  const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
 
   const fmt = (d: string) => new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
@@ -57,13 +57,19 @@ export default function AccountSlotUpgrade({ visitorId, status, onUpdated }: Pro
   }
 
   const submit = async () => {
-    if (!/^\d{6}$/.test(pin)) return toast({ title: "PIN harus 6 digit", variant: "destructive" });
     setLoading(true);
     try {
-      const r = await buy({ data: { visitorId, plan, pin } });
+      const chosen = PLANS.find((p) => p.id === plan)!;
+      const out = await payWithPin({ title: `10 Slot Akun · ${chosen.label}`, total: chosen.price, source: "main", note: "Harga akhir dihitung server." }, async (pin) => {
+        const res = await buy({ data: { visitorId, plan, pin } });
+        const wrong = res.ok ? null : wrongPinMessage(res.error);
+        return wrong ? { retry: wrong } : { value: res };
+      });
+      if (out.cancelled) return;
+      const r = out.value;
       if (!r.ok) return toast({ title: "Gagal", description: r.error, variant: "destructive" });
       onUpdated(r);
-      setOpen(false); setPin("");
+      setOpen(false);
       toast({ title: "✅ Slot akun jadi 10", description: r.permanent ? "Berlaku permanen" : `Aktif sampai ${new Date(r.expires_at!).toLocaleDateString("id-ID")}` });
     } catch {
       toast({ title: "Sistem sedang gangguan, coba lagi", variant: "destructive" });
@@ -103,7 +109,6 @@ export default function AccountSlotUpgrade({ visitorId, status, onUpdated }: Pro
               </button>
             ))}
           </div>
-          <Input type="password" inputMode="numeric" maxLength={6} placeholder="PIN 6 digit" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} className="h-8 text-xs" />
           <div className="flex gap-1.5">
             <Button size="sm" className="h-8 flex-1 text-xs" onClick={submit} disabled={loading}>
               {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Bayar dengan Saldo"}

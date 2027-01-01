@@ -3,11 +3,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { useStorePremium, usePremiumBenefits } from "@/hooks/useStorePremium";
 import { buildBenefits } from "@/components/premium/premiumBenefits";
 import { GemMembershipHomeCard, StorePremiumHomeCard } from "./StorePremiumHomeCard";
-import type { GemSub } from "./membershipHomeState";
+import { gemMembershipActive, type GemSub } from "./membershipHomeState";
 
 interface Props { visitorId: string; onGo: (tab: string) => void; stacked?: boolean }
 
-/** Two independent memberships near the balance: Gem/Streak and Premium Toko. */
+/** Membership toko (satu kartu utama: aktif atau ajakan) dan, bila aktif, Membership Gem/Streak. */
 export default function MembershipHomeSection({ visitorId, onGo, stacked = false }: Props) {
   const premium = useStorePremium(visitorId);
   const { cfg } = usePremiumBenefits();
@@ -56,7 +56,8 @@ export default function MembershipHomeSection({ visitorId, onGo, stacked = false
   return (
     <section aria-label="Membership saya" className={stacked ? "grid gap-2" : "grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-1"}>
       <StorePremiumHomeCard premium={premium} activeBenefitCount={benefitCount} onOpen={openPremium} now={now} />
-      <GemMembershipHomeCard sub={gemSub} loaded={gemLoaded} onOpen={() => onGo("streakshop")} now={now} />
+      {/* Satu kartu ajakan saja: kartu Gem/Streak hanya tampil bila memang aktif. */}
+      {gemMembershipActive(gemSub, now) && <GemMembershipHomeCard sub={gemSub} loaded={gemLoaded} onOpen={() => onGo("streakshop")} now={now} />}
     </section>
   );
 }

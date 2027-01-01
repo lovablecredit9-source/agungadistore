@@ -1,4 +1,12 @@
 # Seller Center roadmap
+## UI V6 + PIN bersama + Storage berdurasi (1 Jan 2027)
+- [x] Satu layar PIN pembayaran untuk semua pembelian saldo (32 layar pembelian); rincian produk, diskon, sumber dan saldo sebelum/sesudah; Lupa PIN; tombol tidak bertumpuk di layar 360x374. Diuji di layar: Storage, Paket Plus, Kredit Game.
+- [x] Storage Musik 10 GB dan 100 GB dengan durasi 30/60/90/180/365 hari; masa aktif dihitung server dari durasi paket; admin bisa atur durasi, harga, urutan, badge. 10 paket diuji beli ke server dengan akun uji (Saldo Utama, Saldo IN, Otomatis, PIN salah, permintaan ganda, kedaluwarsa).
+- [x] Beranda dan Saldo disusun ulang: satu kartu saldo, satu kartu membership, kartu Music Storage dari database, tab Aktivitas/Analitik/Voucher.
+- [ ] Belum diuji di layar dengan pembayaran sungguhan: Gems, Koin Streak, Streak Freeze, Auto-Klaim, Membership Streak, Lucky Wheel, Lucky Royale (akses shop, Jam Hoki, Nyawa Premium), Roda Diskon, Anon Chat (beli dan gift), Bot WA, slot WA, Sewa Bot, slot akun, Premium Quest, Season Pass, Confess (kirim, Confess 15, Reveal), checkout toko penjual, Fire Pass, Server Luck, Membership toko. Kodenya sudah memakai layar PIN bersama dan lulus tes otomatis.
+- [ ] Bot WA dan bot Telegram tetap meminta PIN lewat chat (bukan layar web).
+- [ ] Paket Bundel yang berisi storage masih 30 hari tetap (aturan bundel, tidak diubah); hadiah storage dari Streak Shop juga 30 hari.
+- [ ] Kuota storage lama yang tersimpan di HP (langganan lama sebelum pindah ke database) masih ikut dihitung di pemutar musik.
 ## Membership V5 (31 Des 2026)
 - [x] Checkout baru (durasi, jumlah −/+, voucher opsional, BELI SEKARANG, ringkasan, PIN); harga dan masa aktif dari server. Diuji di layar ponsel dan ke server dengan akun uji.
 - [x] Diskon top-up Gems dan Koin Streak 25%/50% tampil di daftar paket dan modal, dipotong server, dicatat (harga awal, tier, persen, potongan, dibayar); bot Telegram ikut memakai diskon tier. Permintaan ganda tidak memotong dua kali.

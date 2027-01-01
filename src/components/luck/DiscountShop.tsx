@@ -1,3 +1,4 @@
+import { payWithPin } from "@/lib/pinPrompt";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { invokeRoyale } from "@/components/luck/royale/invokeRoyale";
@@ -29,8 +30,6 @@ export default function DiscountShop({ visitorId, onUpdate }: Props) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [pinFor, setPinFor] = useState<string | null>(null);
-  const [pin, setPin] = useState("");
   const [confirmBuy, setConfirm] = useState<{ pkg: any; payWith: "gem" | "balance" } | null>(null);
   const [voucherCode, setVoucherCode] = useState("");
   const [tick, setTick] = useState(0);
@@ -54,24 +53,24 @@ export default function DiscountShop({ visitorId, onUpdate }: Props) {
   }
   useEffect(() => { if (visitorId) load(); }, [visitorId]);
 
-  async function buy(pkg: any, payWith: "gem" | "balance", pinValue?: string) {
+  async function buy(pkg: any, payWith: "gem" | "balance") {
     setBusy(pkg.id + payWith);
     try {
-      const { data: res } = await invokeRoyale({
-        body: { action: "discount_buy", visitorId, packageId: pkg.id, payWith, pin: pinValue },
-      });
-      if (res?.needPin) {
-        setPinFor(pkg.id);
-        if (pinValue) toast({ title: "PIN salah", description: res.error, variant: "destructive" });
-        return;
-      }
+      const send = (pin?: string) => invokeRoyale({ body: { action: "discount_buy", visitorId, packageId: pkg.id, payWith, pin } });
+      let res: any;
+      if (payWith === "balance") {
+        const out = await payWithPin({ title: `Voucher Diskon ${pkg.name ?? ""}`.trim(), total: Number(pkg.price_balance) || undefined, source: "main" }, async (pin) => {
+          const { data: r } = await send(pin);
+          return r?.needPin && !r?.pinMissing ? { retry: String(r.error || "PIN salah") } : { value: r };
+        });
+        if (out.cancelled) return;
+        res = out.value;
+      } else res = (await send()).data;
       if (res?.error) {
         toast({ title: "Gagal", description: res.error, variant: "destructive" });
         return;
       }
       toast({ title: "🎟️ Voucher aktif!", description: res?.message || "Diskon berhasil dibeli" });
-      setPinFor(null);
-      setPin("");
       await load();
       onUpdate?.();
     } finally {
@@ -86,8 +85,7 @@ export default function DiscountShop({ visitorId, onUpdate }: Props) {
       setConfirm({ pkg, payWith });
       return;
     }
-    if (payWith === "balance") setPinFor(pkg.id);
-    else buy(pkg, "gem");
+    buy(pkg, payWith);
   }
 
   async function activateVoucher(code: string) {
@@ -193,40 +191,13 @@ export default function DiscountShop({ visitorId, onUpdate }: Props) {
               <Button
                 size="sm"
                 disabled={busy === pkg.id + "balance"}
-                onClick={() => (pinFor === pkg.id ? undefined : requestBuy(pkg, "balance"))}
+                onClick={() => requestBuy(pkg, "balance")}
 
                 className="h-8 text-[10px] font-black bg-gradient-to-r from-emerald-500 to-teal-600"
               >
                 {busy === pkg.id + "balance" ? <Loader2 className="h-3 w-3 animate-spin" /> : fmtRp(pkg.price_balance)}
               </Button>
             </div>
-            {pinFor === pkg.id && (
-              <div className="mt-2 rounded-lg border border-emerald-400/40 bg-black/50 p-2 space-y-1.5">
-                <div className="flex items-center gap-1 text-[10px] text-emerald-200 font-bold">
-                  <ShieldCheck className="h-3 w-3" /> Masukkan PIN 6 digit
-                </div>
-                <Input
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  inputMode="numeric"
-                  placeholder="••••••"
-                  className="h-8 text-center tracking-[0.4em] text-sm"
-                />
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => { setPinFor(null); setPin(""); }}>
-                    Batal
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="h-7 text-[10px] font-black bg-emerald-600"
-                    disabled={pin.length !== 6 || busy === pkg.id + "balance"}
-                    onClick={() => buy(pkg, "balance", pin)}
-                  >
-                    Bayar
-                  </Button>
-                </div>
-              </div>
-            )}
           </div>
         ))}
       </div>
@@ -274,8 +245,7 @@ export default function DiscountShop({ visitorId, onUpdate }: Props) {
                   const c = confirmBuy;
                   setConfirm(null);
                   if (!c) return;
-                  if (c.payWith === "balance") setPinFor(c.pkg.id);
-                  else buy(c.pkg, "gem");
+                  buy(c.pkg, c.payWith);
                 }}
               >
                 Ya, ganti

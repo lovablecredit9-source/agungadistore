@@ -1,3 +1,4 @@
+import { payWithPin, wrongPinMessage } from "@/lib/pinPrompt";
 import { payableVoucher } from "@/lib/voucherCheckout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Copy, Loader2, Plus, Server, Upload, Play, Square, RotateCcw, Trash2, FileText, Pencil, AlertTriangle, Wallet } from "lucide-react";
@@ -182,7 +183,6 @@ function CheckoutDialog({ visitorId, checkout, balance, slotPrice, onClose, onDo
   const [applied, setApplied] = useState("");
   const [slots, setSlots] = useState(checkout.kind === "slot" ? checkout.slots : 1);
   const [quote, setQuote] = useState<any>(null);
-  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ msg: string; insufficient?: boolean } | null>(null);
   const reqId = useRef(newRequestId()); // one id per checkout → retries/double-click reuse it
@@ -196,11 +196,19 @@ function CheckoutDialog({ visitorId, checkout, balance, slotPrice, onClose, onDo
 
   const pay = async () => {
     if (busy) return;
-    if (!/^\d{6}$/.test(pin)) return setErr({ msg: "PIN harus 6 digit" });
     setBusy(true); setErr(null);
+    const title = checkout.kind === "plan" ? `Sewa Bot Telegram ${checkout.plan.duration_label}` : "Slot Bot Telegram";
     // Voucher yang ditolak server tidak ikut dikirim, supaya pembayaran tetap berjalan dengan harga yang tampil.
-    const r = await botApi<any>({ action: "purchase", visitorId, ...params, voucher: payableVoucher(applied, quote?.voucher_error), pin, requestId: reqId.current });
+    const out = await payWithPin(
+      { title, quantity: checkout.kind === "slot" ? slots : undefined, listPrice: quote?.base, discount: quote?.discount || 0, total: quote?.total, source: "main" },
+      async (pin) => {
+        const res = await botApi<any>({ action: "purchase", visitorId, ...params, voucher: payableVoucher(applied, quote?.voucher_error), pin, requestId: reqId.current });
+        const wrong = res?.needPin && !res?.pinMissing ? String(res.error || "PIN salah") : wrongPinMessage(res);
+        return wrong ? { retry: wrong } : { value: res };
+      });
     setBusy(false);
+    if (out.cancelled) return;
+    const r = out.value;
     if (r.error) return setErr({ msg: r.error, insufficient: r.code === "insufficient" });
     toast({ title: "✅ Pembayaran berhasil", description: `ID ${r.transaction_id}` });
     onDone();
@@ -231,7 +239,6 @@ function CheckoutDialog({ visitorId, checkout, balance, slotPrice, onClose, onDo
           <Row k="Total" v={rupiah(total)} bold />
           <Row k="Saldo" v={rupiah(quote?.balance ?? balance)} />
           <Row k="Saldo setelah" v={rupiah(quote?.balance_after)} />
-          <Input type="password" inputMode="numeric" maxLength={6} placeholder="PIN 6 digit" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} className="h-9" />
           {err && (
             <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-2 text-xs text-destructive space-y-1.5">
               <p>{err.insufficient ? "Saldo tidak cukup. " : ""}{err.msg}</p>

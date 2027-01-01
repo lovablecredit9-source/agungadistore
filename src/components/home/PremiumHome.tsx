@@ -11,13 +11,16 @@ import { cn } from "@/lib/utils";
 import MembershipHomeSection from "@/components/wallet/MembershipHomeSection";
 import MemberAccountName from "@/components/membership/MemberAccountName";
 import { useWalletSummary } from "@/hooks/useWalletSummary";
+import MusicStorageHomeCard from "@/components/music/MusicStorageHomeCard";
 
-export type HomeTarget = { tab?: string; path?: string };
+export type HomeTarget = { tab?: string; path?: string; /** Buka tab Musik langsung di bagian Storage (buy = buka pilihan paket). */ music?: "storage" | "buy" };
 
 interface Props {
   user: { visitor_id: string; username: string; phone: string; balance: number; bonus_balance?: number | null } | null;
   onOpen: (t: HomeTarget) => void;
   onShowAll: () => void;
+  /** Banner promosi aktif; tampil tepat di bawah salam pengguna. */
+  banner?: React.ReactNode;
 }
 
 interface Txn { id: string; type: string; amount: number; description: string | null; created_at: string }
@@ -51,7 +54,7 @@ function SectionTitle({ children, action }: { children: React.ReactNode; action?
  * (user_balances via props, game_balance, useWalletSummary, daily_streaks, seller_orders,
  * notifications RPC, balance_transactions, discount_vouchers). No sample data.
  */
-export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
+export default function PremiumHome({ user, onOpen, onShowAll, banner }: Props) {
   const reduce = useReducedMotion();
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState(false);
@@ -101,13 +104,16 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
 
   if (!user) {
     return (
-      <section aria-label="Beranda" className={cn(card, "mx-auto max-w-[1400px] p-6 lg:p-8")} style={{ backgroundImage: "var(--gradient-home-hero)" }}>
+      <div className="mx-auto max-w-[1400px] space-y-4">
+      {banner}
+      <section aria-label="Beranda" className={cn(card, "p-6 lg:p-8")} style={{ backgroundImage: "var(--gradient-home-hero)" }}>
         <p className="text-xs text-muted-foreground">Selamat datang di Agung Adi Store</p>
         <h2 className="mt-1 text-xl font-bold text-foreground lg:text-2xl">Masuk untuk melihat saldo & membership</h2>
         <button onClick={() => onOpen({ tab: "saldo" })} className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground active:scale-95 transition">
           Masuk / Daftar <ChevronRight className="h-4 w-4" />
         </button>
       </section>
+      </div>
     );
   }
 
@@ -135,44 +141,53 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
 
   return (
     <section aria-label="Beranda" className="mx-auto grid max-w-[1400px] grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12 lg:gap-5">
-      {/* HERO ACCOUNT — saldo utama is the focal point */}
-      <motion.div {...fade(0)} className={cn(card, "relative isolate overflow-hidden p-5 md:col-span-2 lg:col-span-8 lg:p-7")} style={{ backgroundImage: "var(--gradient-home-hero)" }}>
-        <span aria-hidden className="home-aurora pointer-events-none absolute -right-16 -top-20 -z-10 h-56 w-56 rounded-full bg-primary/20 blur-3xl" />
-        <span aria-hidden className="home-aurora home-aurora-2 pointer-events-none absolute -bottom-24 -left-16 -z-10 h-56 w-56 rounded-full bg-accent/15 blur-3xl" />
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">Selamat datang kembali,</p>
-            <h2 className="mt-0.5 flex min-w-0 text-xl font-bold tracking-tight text-foreground lg:text-2xl"><MemberAccountName visitorId={user.visitor_id} name={user.username} /></h2>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button onClick={() => onOpen({ tab: "botnotif" })} aria-label={`Notifikasi${stats?.unread ? `, ${stats.unread} belum dibaca` : ""}`} className="relative grid h-10 w-10 place-items-center rounded-full hover:bg-muted active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <Bell className="h-[18px] w-[18px]" />
-              {!!stats?.unread && <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-destructive px-1 text-[9px] font-bold leading-4 text-destructive-foreground">{stats.unread > 99 ? "99+" : stats.unread}</span>}
-            </button>
-            <button onClick={refreshAll} aria-label="Muat ulang beranda" className="grid h-10 w-10 place-items-center rounded-full hover:bg-muted active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <RefreshCw className={cn("h-[18px] w-[18px]", (loading || wallet.loading) && "animate-spin")} />
-            </button>
-          </div>
+      {/* 1. HEADER & SALAM */}
+      <header className="flex items-center justify-between gap-3 md:col-span-2 lg:col-span-12">
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">Selamat datang kembali,</p>
+          <h2 className="mt-0.5 flex min-w-0 text-xl font-bold tracking-tight text-foreground lg:text-2xl"><MemberAccountName visitorId={user.visitor_id} name={user.username} /></h2>
         </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button onClick={() => onOpen({ tab: "botnotif" })} aria-label={`Notifikasi${stats?.unread ? `, ${stats.unread} belum dibaca` : ""}`} className="relative grid h-11 w-11 place-items-center rounded-full hover:bg-muted active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Bell className="h-[18px] w-[18px]" />
+            {!!stats?.unread && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-destructive px-1 text-[9px] font-bold leading-4 text-destructive-foreground">{stats.unread > 99 ? "99+" : stats.unread}</span>}
+          </button>
+          <button onClick={refreshAll} aria-label="Muat ulang beranda" className="grid h-11 w-11 place-items-center rounded-full hover:bg-muted active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <RefreshCw className={cn("h-[18px] w-[18px]", (loading || wallet.loading) && "animate-spin")} />
+          </button>
+        </div>
+      </header>
 
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"><Wallet className="h-3.5 w-3.5" aria-hidden /> Saldo utama</p>
-            <div className="mt-1 flex items-center gap-2">
-              <p className="truncate text-3xl font-extrabold tabular-nums tracking-tight text-foreground lg:text-4xl" aria-live="polite">{hidden ? "Rp ••••••" : rp(user.balance)}</p>
-              <button onClick={toggleHidden} aria-label={hidden ? "Tampilkan saldo" : "Sembunyikan saldo"} aria-pressed={hidden} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-              </button>
-            </div>
-            <dl className="mt-3 grid max-w-xs grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-xs">
-              <dt className="text-muted-foreground">Saldo IN</dt>
-              <dd className="text-right font-semibold tabular-nums text-foreground">{stats === null ? <Skeleton className="ml-auto h-4 w-20" /> : stats.saldoIn === null ? "Belum tersedia" : hidden ? "••••" : rp(stats.saldoIn)}</dd>
-              <dt className="text-muted-foreground">Bonus</dt>
-              <dd className="text-right font-semibold tabular-nums text-foreground">{hidden ? "••••" : rp(user.bonus_balance ?? 0)}</dd>
-            </dl>
+      {/* 2. BANNER PROMOSI */}
+      {banner && <div className="min-w-0 space-y-4 md:col-span-2 lg:col-span-12">{banner}</div>}
+
+      {/* 3. KARTU SALDO — satu kartu, semua nominal rupiah di sini */}
+      <motion.div {...fade(0)} data-testid="home-balance-card" className={cn(card, "relative isolate overflow-hidden p-5 md:col-span-2 lg:col-span-8 lg:p-7")} style={{ backgroundImage: "var(--gradient-home-hero)" }}>
+        <span aria-hidden className="pointer-events-none absolute -right-16 -top-20 -z-10 h-56 w-56 rounded-full bg-primary/20 blur-3xl" />
+        <span aria-hidden className="pointer-events-none absolute -bottom-24 -left-16 -z-10 h-56 w-56 rounded-full bg-accent/15 blur-3xl" />
+        <div className="flex items-start justify-between gap-3">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"><Wallet className="h-3.5 w-3.5" aria-hidden /> Saldo utama</p>
+          <button onClick={toggleHidden} aria-label={hidden ? "Tampilkan nominal" : "Sembunyikan nominal"} aria-pressed={hidden} className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+          </button>
+        </div>
+        <p className="truncate text-3xl font-extrabold tabular-nums tracking-tight text-foreground lg:text-4xl" aria-live="polite">{hidden ? "Rp ••••••" : rp(user.balance)}</p>
+        <dl className="mt-4 grid grid-cols-2 gap-2">
+          <div className="min-w-0 rounded-2xl bg-background/60 px-3 py-2">
+            <dt className="text-[10px] text-muted-foreground">Saldo IN</dt>
+            <dd className="truncate text-sm font-bold tabular-nums text-foreground">{stats === null ? <Skeleton className="h-5 w-20" /> : stats.saldoIn === null ? "Belum tersedia" : hidden ? "••••" : rp(stats.saldoIn)}</dd>
           </div>
-          <button onClick={() => onOpen({ tab: "saldo" })} className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <PlusCircle className="h-4 w-4" aria-hidden /> Top Up
+          <div className="min-w-0 rounded-2xl bg-background/60 px-3 py-2">
+            <dt className="text-[10px] text-muted-foreground">Bonus</dt>
+            <dd className="truncate text-sm font-bold tabular-nums text-foreground">{hidden ? "••••" : rp(user.bonus_balance ?? 0)}</dd>
+          </div>
+        </dl>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button onClick={() => onOpen({ tab: "saldo" })} className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-primary px-3 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <PlusCircle className="h-4 w-4 shrink-0" aria-hidden /> Top Up
+          </button>
+          <button onClick={() => onOpen({ tab: "saldo" })} className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-2xl border border-border bg-background/70 px-3 text-sm font-semibold text-foreground transition hover:bg-muted active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="truncate">Lihat Detail Saldo</span> <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
           </button>
         </div>
 
@@ -184,7 +199,7 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
         )}
       </motion.div>
 
-      {/* ACCOUNT SUMMARY */}
+      {/* 4. RINGKASAN — Gems, Koin Streak, Tiket, Streak */}
       <div className={cn(card, "p-4 md:col-span-2 lg:col-span-4 lg:p-5")}>
         <SectionTitle>Ringkasan akun</SectionTitle>
         <dl className="grid grid-cols-4 gap-2 lg:grid-cols-2 lg:gap-2.5">
@@ -198,50 +213,27 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
         </dl>
       </div>
 
-      {/* QUICK ACTION */}
+      {/* 5. MEMBERSHIP — satu kartu: aktif atau ajakan */}
+      <div className="min-w-0 md:col-span-2 lg:col-span-12">
+        <SectionTitle>Membership</SectionTitle>
+        <MembershipHomeSection visitorId={user.visitor_id} onGo={(t) => onOpen({ tab: t })} stacked />
+      </div>
+
+      {/* 6. AKSI CEPAT */}
       <nav aria-label="Aksi cepat" className="grid grid-cols-5 gap-1.5 md:col-span-2 lg:col-span-12 lg:gap-3">
         {quick.map((q) => (
           <button key={q.label} onClick={() => onOpen(q.t)}
-            className={cn(card, "flex min-h-[72px] min-w-0 flex-col items-center justify-center gap-1.5 px-1 py-2.5 transition hover:-translate-y-0.5 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none lg:flex-row lg:gap-3 lg:p-4")}>
+            className={cn(card, "flex min-h-[72px] min-w-0 flex-col items-center justify-center gap-1.5 px-1 py-2.5 transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex-row lg:gap-3 lg:p-4")}>
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary lg:h-10 lg:w-10"><q.icon className="h-[18px] w-[18px]" aria-hidden /></span>
             <span className="w-full truncate text-center text-[10.5px] font-semibold text-foreground lg:w-auto lg:text-sm">{q.label}</span>
           </button>
         ))}
       </nav>
 
-      {/* MEMBERSHIP — Gem + Premium from their own backend sources */}
-      <div className="min-w-0 md:col-span-1 lg:col-span-7">
-        <SectionTitle>Membership</SectionTitle>
-        <MembershipHomeSection visitorId={user.visitor_id} onGo={(t) => onOpen({ tab: t })} stacked />
-      </div>
-
-      {/* PILIHAN UNTUKMU — Streak + Lucky Royale dari data akun */}
-      <div className="min-w-0 md:col-span-1 lg:col-span-5">
-        <SectionTitle><span className="inline-flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden />Pilihan untukmu</span></SectionTitle>
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-1 lg:gap-3">
-          <button onClick={() => onOpen({ tab: "streak" })} className={cn(card, "min-w-0 p-3.5 text-left transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex lg:items-center lg:gap-3 lg:p-4")}>
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary"><Flame className="h-5 w-5" aria-hidden /></span>
-            <span className="mt-2 block min-w-0 flex-1 lg:mt-0">
-              <span className="block text-[11px] text-muted-foreground">Streak</span>
-              {stats === null ? <Skeleton className="h-5 w-16" /> : <span className="block text-base font-bold tabular-nums text-foreground">{stats.streak} Hari</span>}
-              <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-semibold text-primary">Lanjutkan <ChevronRight className="h-3 w-3" aria-hidden /></span>
-            </span>
-          </button>
-          <button onClick={() => onOpen({ path: "/lucky-royale" })} className={cn(card, "min-w-0 p-3.5 text-left transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex lg:items-center lg:gap-3 lg:p-4")}>
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary"><Crown className="h-5 w-5" aria-hidden /></span>
-            <span className="mt-2 block min-w-0 flex-1 lg:mt-0">
-              <span className="block text-[11px] text-muted-foreground">Lucky Royale</span>
-              {tickets === null ? <Skeleton className="h-5 w-16" /> : <span className="block text-base font-bold tabular-nums text-foreground">{num(tickets)} Tiket</span>}
-              <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-semibold text-primary">{tickets ? "Main sekarang" : "Lihat"} <ChevronRight className="h-3 w-3" aria-hidden /></span>
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* FITUR UTAMA — maksimal 2 baris di HP; fitur lain lewat "Lainnya" */}
-      <div className="min-w-0 md:col-span-2 lg:col-span-12">
-        <SectionTitle>Fitur utama</SectionTitle>
-        <nav aria-label="Fitur utama" className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:gap-3">
+      {/* 7. FITUR UTAMA — maksimal 2 baris di HP; fitur lain lewat "Lainnya" */}
+      <div className="min-w-0 md:col-span-2 lg:col-span-7">
+        <SectionTitle action={<button onClick={onShowAll} className="inline-flex min-h-9 items-center gap-0.5 text-xs font-semibold text-primary hover:underline"><LayoutGrid className="h-3.5 w-3.5" aria-hidden /> Semua fitur</button>}>Fitur utama</SectionTitle>
+        <nav aria-label="Fitur utama" className="grid grid-cols-3 gap-2 lg:gap-3">
           {features.map((f) => (
             <button key={f.title} onClick={() => onOpen(f.t)} className={cn(card, "flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1.5 p-2.5 transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
               <span className="grid h-9 w-9 place-items-center rounded-2xl bg-primary/10 text-primary"><f.icon className="h-[18px] w-[18px]" aria-hidden /></span>
@@ -251,7 +243,11 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
         </nav>
       </div>
 
-      {/* AKTIVITAS TERBARU */}
+      {/* 8. STORAGE MUSIK — kapasitas dari database */}
+      <MusicStorageHomeCard visitorId={user.visitor_id} className="md:col-span-2 lg:col-span-5"
+        onManage={() => onOpen({ tab: "musik", music: "storage" })} onAdd={() => onOpen({ tab: "musik", music: "buy" })} />
+
+      {/* 9. AKTIVITAS TERBARU */}
       <div className={cn(card, "min-w-0 p-4 md:col-span-1 lg:col-span-7 lg:p-5")}>
         <SectionTitle action={<button onClick={() => onOpen({ tab: "history" })} className="text-xs font-semibold text-primary hover:underline">Semua</button>}>Aktivitas terbaru</SectionTitle>
         {stats === null ? (
@@ -284,7 +280,7 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
         )}
       </div>
 
-      {/* VOUCHER AKTIF — only the account's own real vouchers */}
+      {/* 10. VOUCHER AKTIF — hanya voucher milik akun */}
       <div className={cn(card, "min-w-0 p-4 md:col-span-1 lg:col-span-5 lg:p-5")}>
         <SectionTitle action={<button onClick={() => onOpen({ tab: "voucher" })} className="text-xs font-semibold text-primary hover:underline">Lihat</button>}>Voucher aktif</SectionTitle>
         {stats === null ? (
@@ -307,10 +303,6 @@ export default function PremiumHome({ user, onOpen, onShowAll }: Props) {
         )}
       </div>
 
-      {/* FITUR LAINNYA */}
-      <button onClick={onShowAll} className={cn(card, "flex items-center justify-center gap-2 p-3 text-sm font-semibold text-primary hover:bg-primary/5 md:col-span-2 lg:col-span-12")}>
-        <LayoutGrid className="h-4 w-4" aria-hidden /> Fitur lainnya <ChevronRight className="h-4 w-4" aria-hidden />
-      </button>
     </section>
   );
 }

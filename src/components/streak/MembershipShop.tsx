@@ -1,3 +1,4 @@
+import { invokeWithPin } from "@/lib/pinPrompt";
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
@@ -193,8 +194,6 @@ export default function MembershipShop({ visitorId, onUpdate, category = "coin" 
   const { pct: eventPct } = useDiscountEvent();
   const effPct = Math.max(discount?.percent ?? 0, eventPct);
   const finalPrice = (p: number) => p - Math.floor((p * effPct) / 100);
-  const [pinDialog, setPinDialog] = useState<{ planId: string } | null>(null);
-  const [pin, setPin] = useState("");
   const [dailyClaim, setDailyClaim] = useState<DailyClaimInfo | null>(null);
   const [dailyGemClaim, setDailyGemClaim] = useState<{ available: boolean; claimed_today: boolean; gems_today: number; plan_name: string | null; next_unlock: string } | null>(null);
   const [claimingDaily, setClaimingDaily] = useState(false);
@@ -262,19 +261,17 @@ export default function MembershipShop({ visitorId, onUpdate, category = "coin" 
 
   const claimedToday = isGem ? !!dailyGemClaim?.claimed_today : !!dailyClaim?.claimed_today;
 
-  async function purchase(planId: string, pinValue?: string) {
+  async function purchase(planId: string) {
     const busyKey = `${planId}-balance`;
     setBusy(busyKey);
     try {
-      const { data, error } = await supabase.functions.invoke("purchase-membership", {
-        body: { action: "purchase", visitorId, planId, paymentSource: "auto", pin: pinValue },
-      });
+      const plan = plans.find((x) => x.id === planId);
+      const price = Number((plan as { price?: number } | undefined)?.price);
+      const { data, error } = await invokeWithPin("purchase-membership",
+        { action: "purchase", visitorId, planId, paymentSource: "auto" },
+        { title: `Membership ${plan?.name ?? ""}`.trim(), total: Number.isFinite(price) ? price : undefined, source: "auto", note: "Harga akhir dan potongan dihitung server." });
+      if (data?.cancelled) return;
       if (error || data?.error) {
-        if (data?.needPin) {
-          setPinDialog({ planId });
-          setBusy(null);
-          return;
-        }
         toast({ title: "Gagal", description: data?.error || error?.message || "Terjadi kesalahan", variant: "destructive" });
         return;
       }
@@ -288,8 +285,6 @@ export default function MembershipShop({ visitorId, onUpdate, category = "coin" 
         title: "🎉 Membership Aktif!",
         description: `${data?.plan_name}${bonusBits.length ? " · " + bonusBits.join(" · ") : ""}`,
       });
-      setPinDialog(null);
-      setPin("");
       await load();
       onUpdate?.();
     } finally {
@@ -739,38 +734,6 @@ export default function MembershipShop({ visitorId, onUpdate, category = "coin" 
         </div>
       </div>
 
-      {/* PIN DIALOG */}
-      <Dialog open={!!pinDialog} onOpenChange={(open) => { if (!open) { setPinDialog(null); setPin(""); } }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Wallet className="h-5 w-5 text-emerald-500" /> Verifikasi PIN
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">Masukkan PIN saldo untuk menyelesaikan pembelian membership.</p>
-            <Input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="••••"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              className="text-center text-lg tracking-widest"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setPinDialog(null); setPin(""); }}>Batal</Button>
-            <Button
-              disabled={pin.length < 4 || !!busy}
-              onClick={() => pinDialog && purchase(pinDialog.planId, pin)}
-              className="bg-emerald-500 hover:bg-emerald-600 text-white"
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Konfirmasi"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

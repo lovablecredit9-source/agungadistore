@@ -1,3 +1,4 @@
+import { payWithPin, PIN_MISSING_MESSAGE } from "@/lib/pinPrompt";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { FunctionsFetchError, FunctionsHttpError } from "@supabase/supabase-js";
@@ -80,9 +81,6 @@ export default function CreditShopPanel({ visitorId, onPurchased, onUseCredits, 
 
   const [confirm, setConfirm] = useState<CreditQuote | null>(null);
   const [quoting, setQuoting] = useState<string | null>(null);
-  const [pinOpen, setPinOpen] = useState(false);
-  const [pin, setPin] = useState("");
-  const [pinError, setPinError] = useState("");
   const [stage, setStage] = useState<"idle" | "verifying" | "processing">("idle");
   const [success, setSuccess] = useState<SuccessInfo | null>(null);
   const [flowError, setFlowError] = useState("");
@@ -135,31 +133,32 @@ export default function CreditShopPanel({ visitorId, onPurchased, onUseCredits, 
     setConfirm(r.data.quote as CreditQuote);
   };
 
-  const goToPin = () => { setPin(""); setPinError(""); setPinOpen(true); };
-
   const pay = async () => {
-    if (!confirm || !visitorId || busyRef.current || pin.length !== 6) return;
+    if (!confirm || !visitorId || busyRef.current) return;
     busyRef.current = true;
-    setPinError("");
-    setStage("verifying");
-    const t = window.setTimeout(() => setStage("processing"), 600);
-    const r = await invokeCredits({
-      action: "purchase", visitorId, packageId: confirm.package_id, pin,
-      voucherCode: voucherState?.ok ? voucher.trim() : "", paymentSource: source, purchaseRef: refRef.current,
-    });
-    window.clearTimeout(t);
+    setFlowError("");
+    setStage("processing");
+    const out = await payWithPin(
+      { title: confirm.label, listPrice: confirm.price, discount: Math.max(0, confirm.price - confirm.final_price), total: confirm.final_price, source },
+      async (pin) => {
+        const res = await invokeCredits({
+          action: "purchase", visitorId, packageId: confirm.package_id, pin,
+          voucherCode: voucherState?.ok ? voucher.trim() : "", paymentSource: source, purchaseRef: refRef.current,
+        });
+        if (res.error && res.data?.needPin && !res.data?.pinMissing) return { retry: creditErrorMessage(res.error) };
+        return { value: res };
+      });
     setStage("idle");
     busyRef.current = false;
+    if (out.cancelled) return;
+    const r = out.value;
     if (r.error) {
-      if (r.data?.needPin) { setPin(""); setPinError(creditErrorMessage(r.error)); return; }
-      setPinOpen(false);
-      setFlowError(creditErrorMessage(r.error));
+      setFlowError(r.data?.pinMissing ? PIN_MISSING_MESSAGE : creditErrorMessage(r.error));
       if (/voucher/i.test(r.error)) setVoucherState({ ok: false, amount: 0, msg: "Voucher tidak valid atau sudah tidak berlaku." });
       return;
     }
     const d = r.data;
-    setPin("");
-    setPinOpen(false);
+
     const pkg = confirm;
     setConfirm(null);
     setSuccess({
@@ -387,7 +386,7 @@ export default function CreditShopPanel({ visitorId, onPurchased, onUseCredits, 
       </div>
 
       {/* KONFIRMASI */}
-      <Dialog open={!!confirm && !pinOpen} onOpenChange={o => { if (!o && !busy) setConfirm(null); }}>
+      <Dialog open={!!confirm} onOpenChange={o => { if (!o && !busy) setConfirm(null); }}>
         <DialogContent className="credit-shop max-w-sm w-[calc(100vw-1.5rem)] max-h-[90dvh] overflow-y-auto rounded-2xl">
           <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-primary" /> Konfirmasi Pembelian</DialogTitle>
           <DialogDescription>Periksa rincian sebelum membayar.</DialogDescription>
@@ -424,46 +423,10 @@ export default function CreditShopPanel({ visitorId, onPurchased, onUseCredits, 
               )}
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" className="h-11" onClick={() => setConfirm(null)}>Batal</Button>
-                <Button className="h-11 font-black gap-1" disabled={plan.insufficient} onClick={goToPin}>Lanjutkan <ArrowRight className="h-4 w-4" /></Button>
+                <Button className="h-11 font-black gap-1" disabled={plan.insufficient || stage !== "idle"} onClick={() => void pay()}>{stage !== "idle" ? <Loader2 className="h-4 w-4 animate-spin" /> : <>Lanjutkan <ArrowRight className="h-4 w-4" /></>}</Button>
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* PIN */}
-      <Dialog open={pinOpen} onOpenChange={o => { if (!o && stage === "idle") { setPinOpen(false); setPin(""); setPinError(""); } }}>
-        <DialogContent className="credit-shop max-w-sm w-[calc(100vw-1.5rem)] max-h-[90dvh] overflow-y-auto rounded-2xl">
-          <div className="credit-hero-icon mx-auto grid h-14 w-14 place-items-center rounded-2xl"><Lock className="h-7 w-7" /></div>
-          <DialogTitle className="text-center">Konfirmasi Pembelian</DialogTitle>
-          <DialogDescription className="text-center">Masukkan PIN akun untuk melanjutkan.</DialogDescription>
-          <form className="space-y-3" onSubmit={e => { e.preventDefault(); pay(); }}>
-            {confirm && (
-              <p className="text-center text-xs text-muted-foreground">{confirm.label} • <span className="font-black text-foreground tabular-nums">{formatRupiah(confirm.final_price)}</span></p>
-            )}
-            <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} autoFocus aria-label="PIN 6 digit"
-              placeholder="••••••" value={pin} disabled={stage !== "idle"}
-              onChange={e => { setPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setPinError(""); }}
-              className="h-12 text-center font-mono text-xl tracking-[0.6em]" />
-            <div className="flex justify-center gap-1.5" aria-hidden>
-              {Array.from({ length: 6 }).map((_, i) => (
-                <span key={i} className={`h-1.5 w-6 rounded-full transition-colors ${i < pin.length ? "bg-primary" : "bg-muted"}`} />
-              ))}
-            </div>
-            {pinError && <p role="alert" className="text-xs font-semibold text-destructive text-center">{pinError}</p>}
-            {stage !== "idle" ? (
-              <p className="text-xs text-muted-foreground flex items-center justify-center gap-1.5" role="status"><Loader2 className="w-3.5 h-3.5 animate-spin" />
-                {stage === "verifying" ? "Memverifikasi PIN..." : "Memproses pembelian..."}</p>
-            ) : (
-              <p className="text-[11px] text-muted-foreground flex items-center justify-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-primary" /> Transaksi diproses secara aman</p>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <Button type="button" variant="outline" className="h-11" disabled={stage !== "idle"} onClick={() => { setPinOpen(false); setPin(""); }}>Batal</Button>
-              <Button type="submit" className="h-11 font-black gap-1" disabled={pin.length !== 6 || stage !== "idle"}>
-                {stage !== "idle" ? <><Loader2 className="w-4 h-4 animate-spin" /> Memproses...</> : <><Lock className="h-4 w-4" /> Bayar Sekarang</>}
-              </Button>
-            </div>
-          </form>
         </DialogContent>
       </Dialog>
 

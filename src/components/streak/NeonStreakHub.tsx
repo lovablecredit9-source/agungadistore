@@ -1,3 +1,4 @@
+import { invokePaid } from "@/lib/pinPrompt";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@/lib/router-compat";
 import { supabase } from "@/integrations/supabase/client";
@@ -134,7 +135,6 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [dailyMissions, setDailyMissions] = useState<Challenge[]>([]);
   const [coinPackages, setCoinPackages] = useState<{ id: string; name: string; coins: number; price: number }[]>([]);
-  const [topupPin, setTopupPin] = useState("");
   const [topupPkgId, setTopupPkgId] = useState<string | null>(null);
   const [topupSource, setTopupSource] = useState<"auto" | "game" | "main">("auto");
   const [toppingUp, setToppingUp] = useState(false);
@@ -383,18 +383,18 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
   }
 
   async function topUpCoins(pkgId: string) {
-    if (!topupPin.trim()) {
-      toast({ title: "PIN diperlukan", description: "Masukkan PIN untuk melanjutkan", variant: "destructive" });
-      return;
-    }
     setToppingUp(true);
     setTopupPkgId(pkgId);
     // Satu nomor permintaan per percobaan beli: kirim ulang yang sama tidak memotong saldo dua kali.
     if (topupRequest.current?.pkg !== pkgId) topupRequest.current = { pkg: pkgId, id: crypto.randomUUID() };
     try {
-      const { data, error } = await supabase.functions.invoke("purchase-streak-coins", {
-        body: { visitorId, packageId: pkgId, pin: topupPin.trim(), action: "purchase", paymentSource: topupSource, requestId: topupRequest.current.id },
-      });
+      const pkg = coinPackages.find((x) => x.id === pkgId);
+      const list = Number(pkg?.price) || 0;
+      const pay = eventPrice(list, coinDiscount.pct, coinDiscount.maxCut);
+      const { data, error } = await invokePaid("purchase-streak-coins",
+        { visitorId, packageId: pkgId, action: "purchase", paymentSource: topupSource, requestId: topupRequest.current.id },
+        { title: `Top Up ${Number(pkg?.coins || 0).toLocaleString("id-ID")} Koin Streak`, listPrice: list || undefined, discount: Math.max(0, list - pay), total: list ? pay : undefined, source: topupSource });
+      if (data?.cancelled) return;
       if (error || data?.error) {
         toast({ title: "Gagal top up", description: data?.error || error?.message, variant: "destructive" });
       } else {
@@ -403,7 +403,6 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
           description: `+${data.coins_added.toLocaleString("id-ID")} koin${data.price_paid != null && data.list_price > data.price_paid ? ` · dibayar Rp${Number(data.price_paid).toLocaleString("id-ID")} (harga awal Rp${Number(data.list_price).toLocaleString("id-ID")}, diskon ${data.discount_pct}%)` : ""}. Sisa saldo: Rp${data.balance_remaining.toLocaleString("id-ID")}`,
         });
         topupRequest.current = null;
-        setTopupPin("");
         loadAll();
       }
     } finally {
@@ -738,14 +737,6 @@ export default function NeonStreakHub({ visitorId, forcedView }: Props) {
                 <button type="button" onClick={() => setTopupSource("game")} className={`text-[10px] font-black rounded-md py-1.5 px-1 border transition ${topupSource === "game" ? "bg-emerald-600 text-white border-emerald-500" : "bg-black/40 border-cyan-500/30 text-white/60"}`}>Saldo IN</button>
                 <button type="button" onClick={() => setTopupSource("main")} className={`text-[10px] font-black rounded-md py-1.5 px-1 border transition ${topupSource === "main" ? "bg-cyan-500 text-white border-cyan-400" : "bg-black/40 border-cyan-500/30 text-white/60"}`}>Saldo Utama</button>
               </div>
-              <Input
-                type="password"
-                inputMode="numeric"
-                placeholder="Masukkan PIN saldo"
-                value={topupPin}
-                onChange={(e) => setTopupPin(e.target.value)}
-                className="h-9 text-xs bg-black/40 border-cyan-500/30 text-white placeholder:text-white/40"
-              />
               <p className="text-[10px] text-white/50">{topupSource === "auto" ? "Pakai Saldo IN dulu, lalu Saldo Utama jika kurang." : topupSource === "game" ? "Pakai Saldo IN saja." : "Pakai Saldo Utama saja."} PIN wajib untuk konfirmasi.</p>
             </div>
           )}

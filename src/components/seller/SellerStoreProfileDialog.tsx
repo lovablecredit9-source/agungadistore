@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { verifyPin } from "@/lib/pin";
+import { payWithPin, wrongPinMessage } from "@/lib/pinPrompt";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,6 @@ export default function SellerStoreProfileDialog({
   const [qty, setQty] = useState("1");
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
-  const [pin, setPin] = useState("");
   const [saving, setSaving] = useState(false);
 
   // form laporan
@@ -66,15 +65,8 @@ export default function SellerStoreProfileDialog({
     const q = Math.max(1, Math.round(Number(qty) || 1));
     if (!name.trim())
       return toast({ title: "Nama wajib diisi", variant: "destructive" });
-    if (pin.length !== 6)
-      return toast({ title: "Masukkan PIN 6 digit", variant: "destructive" });
     setSaving(true);
     try {
-      const pv = await verifyPin(visitorId, pin);
-      if (!pv.ok) {
-        setSaving(false);
-        return toast({ title: pv.error || "PIN salah", variant: "destructive" });
-      }
       // Pesanan dibuat lewat checkout resmi (saldo, stok, PIN & harga divalidasi server).
       // Insert langsung ke seller_orders selalu ditolak database, jadi tombol ini dulu selalu gagal.
       const call = async (body: Record<string, unknown>) => {
@@ -92,13 +84,22 @@ export default function SellerStoreProfileDialog({
         .eq("visitor_id", visitorId).eq("product_id", orderFor.id).is("bundle_id", null).maybeSingle();
       const cartId = (cartRow as any)?.id;
       if (!cartId) throw new Error("Keranjang tidak ditemukan, coba lagi");
-      await call({
-        action: "checkout", pin, storeId: store.id, cartIds: [cartId],
-        expectedPrices: { [cartId]: unitPrice(orderFor) },
-        buyerNote: [name.trim() && `Nama: ${name.trim()}`, note.trim()].filter(Boolean).join(" · ") || null,
+      const out = await payWithPin({ title: orderFor.title, quantity: q, total: unitPrice(orderFor) * q, source: "main", note: "Biaya layanan dihitung server saat checkout." }, async (pin) => {
+        try {
+          return { value: await call({
+            action: "checkout", pin, storeId: store.id, cartIds: [cartId],
+            expectedPrices: { [cartId]: unitPrice(orderFor) },
+            buyerNote: [name.trim() && `Nama: ${name.trim()}`, note.trim()].filter(Boolean).join(" · ") || null,
+          }) };
+        } catch (e: any) {
+          const wrong = wrongPinMessage(String(e?.message || ""));
+          if (wrong) return { retry: wrong };
+          throw e;
+        }
       });
+      if (out.cancelled) return;
       toast({ title: "✅ Pesanan dikirim", description: "Cek tab Pesanan untuk memantau status pesanan." });
-      setOrderFor(null); setQty("1"); setNote(""); setPin("");
+      setOrderFor(null); setQty("1"); setNote("");
     } catch (e: any) {
       toast({ title: "Gagal memesan", description: e.message, variant: "destructive" });
     } finally { setSaving(false); }
@@ -212,9 +213,7 @@ export default function SellerStoreProfileDialog({
                   onChange={(e) => setQty(e.target.value.replace(/\D/g, ""))} />
                 <Input className="h-8 text-xs" placeholder="Nama penerima" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
                 <Textarea rows={2} className="text-xs" placeholder="Catatan untuk penjual (opsional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
-                <Input className="h-8 text-xs tracking-[0.4em] text-center" placeholder="PIN 6 digit" inputMode="numeric"
-                  type="password" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} />
-                <p className="text-[10px] text-muted-foreground">🔐 Konfirmasi pesanan dengan PIN kamu. Penjual akan memproses setelah pesanan masuk.</p>
+                <p className="text-[10px] text-muted-foreground">🔐 PIN diminta di langkah berikutnya. Penjual akan memproses setelah pesanan masuk.</p>
                 <p className="text-xs font-black text-emerald-300">
                   Total: {rp(unitPrice(orderFor) * Math.max(1, Number(qty) || 1))}
                 </p>

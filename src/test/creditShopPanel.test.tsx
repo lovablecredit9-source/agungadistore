@@ -24,6 +24,10 @@ vi.mock("@/components/games/GameBalance", () => ({ triggerGameBalanceRefresh: vi
 vi.mock("@/components/CountUp", () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }));
 
 import CreditShopPanel from "@/components/games/CreditShop";
+import PinPromptHost from "@/components/security/PinPromptHost";
+
+/** Ketik PIN di layar PIN bersama lewat keypad-nya. */
+const typePin = (digits: string) => { for (const d of digits) fireEvent.click(screen.getByRole("button", { name: d })); };
 
 function setupInvoke(purchase: () => Promise<unknown>, voucherOk = true) {
   state.invoke.mockImplementation(async (_fn: string, { body }: { body: Q }) => {
@@ -100,20 +104,23 @@ describe("CreditShopPanel", () => {
     window.addEventListener("game-credits-refresh", onEv);
     window.addEventListener("balance-updated", onEv);
     const onPurchased = vi.fn();
-    render(<CreditShopPanel visitorId="v1" onPurchased={onPurchased} />);
+    render(<><PinPromptHost /><CreditShopPanel visitorId="v1" onPurchased={onPurchased} /></>);
 
     fireEvent.click(await screen.findByRole("button", { name: /^Beli Starter/ }));
     expect(await screen.findByText("Konfirmasi Pembelian")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Lanjutkan/ }));
 
-    const pin = await screen.findByLabelText("PIN 6 digit");
-    const payBtn = screen.getByRole("button", { name: /Bayar Sekarang/ });
-    fireEvent.change(pin, { target: { value: "12a34" } });
+    // Layar PIN bersama: rincian transaksi tampil, tombol bayar terkunci sampai 6 digit.
+    const sheet = await screen.findByTestId("payment-pin-modal");
+    expect(within(sheet).getByText("Starter")).toBeInTheDocument();
+    expect(within(sheet).getAllByText("Rp10.000").length).toBeGreaterThan(0);
+    const payBtn = screen.getByRole("button", { name: "Konfirmasi Pembayaran" });
+    typePin("12345");
     expect(payBtn).toBeDisabled();
-    fireEvent.change(pin, { target: { value: "123456" } });
+    typePin("6");
     expect(payBtn).not.toBeDisabled();
     fireEvent.click(payBtn);
-    fireEvent.submit(pin.closest("form")!);
+    fireEvent.click(payBtn);
     await waitFor(() => expect(screen.getByRole("button", { name: /Memproses/ })).toBeDisabled());
     resolve({ data: { credits: 15, final_price: 10000, source_label: "Saldo Utama", balance_remaining: 40000, game_balance_remaining: 0, trx_id: "#12345", package: { label: "Starter" } }, error: null });
 
@@ -130,11 +137,12 @@ describe("CreditShopPanel", () => {
 
   it("PIN salah memakai pesan creditErrorMessage, bukan error mentah", async () => {
     setupInvoke(async () => ({ data: { error: "PIN salah", needPin: true }, error: null }));
-    render(<CreditShopPanel visitorId="v1" />);
+    render(<><PinPromptHost /><CreditShopPanel visitorId="v1" /></>);
     fireEvent.click(await screen.findByRole("button", { name: /^Beli Starter/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Lanjutkan/ }));
-    fireEvent.change(await screen.findByLabelText("PIN 6 digit"), { target: { value: "000000" } });
-    fireEvent.click(screen.getByRole("button", { name: /Bayar Sekarang/ }));
+    await screen.findByTestId("payment-pin-modal");
+    typePin("000000");
+    fireEvent.click(screen.getByRole("button", { name: "Konfirmasi Pembayaran" }));
     expect(await screen.findByText("PIN salah. Silakan coba lagi.")).toBeInTheDocument();
     expect(screen.queryByText(/non-2xx/)).toBeNull();
   });

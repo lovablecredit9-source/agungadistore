@@ -11667,8 +11667,11 @@ export type Database = {
       storage_packages: {
         Row: {
           created_at: string
+          duration_days: number
           id: string
           is_active: boolean
+          is_best_value: boolean
+          is_recommended: boolean
           name: string
           price: number
           sort_order: number
@@ -11678,8 +11681,11 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          duration_days?: number
           id?: string
           is_active?: boolean
+          is_best_value?: boolean
+          is_recommended?: boolean
           name?: string
           price?: number
           sort_order?: number
@@ -11688,8 +11694,11 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          duration_days?: number
           id?: string
           is_active?: boolean
+          is_best_value?: boolean
+          is_recommended?: boolean
           name?: string
           price?: number
           sort_order?: number
@@ -16882,8 +16891,12 @@ export type Database = {
       }
       user_music_storage: {
         Row: {
+          duration_days: number | null
           expires_at: string | null
           id: string
+          package_id: string | null
+          package_name: string | null
+          price_paid: number | null
           purchase_ref: string | null
           redeemed_at: string
           storage_mb: number
@@ -16892,8 +16905,12 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          duration_days?: number | null
           expires_at?: string | null
           id?: string
+          package_id?: string | null
+          package_name?: string | null
+          price_paid?: number | null
           purchase_ref?: string | null
           redeemed_at?: string
           storage_mb?: number
@@ -16901,8 +16918,12 @@ export type Database = {
           voucher_code: string
         }
         Update: {
+          duration_days?: number | null
           expires_at?: string | null
           id?: string
+          package_id?: string | null
+          package_name?: string | null
+          price_paid?: number | null
           purchase_ref?: string | null
           redeemed_at?: string
           storage_mb?: number
