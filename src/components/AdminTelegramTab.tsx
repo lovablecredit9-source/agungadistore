@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import TelegramEmojiPanel from "@/components/admin/TelegramEmojiPanel";
 import { Send, Bot, Loader2, Save, Trash2, RefreshCw, MessageCircle, ChevronLeft, CheckCircle2, Activity, Link2, BellRing, Wrench, Megaphone } from "lucide-react";
 
 interface TgChat {
@@ -336,6 +337,8 @@ export default function AdminTelegramTab() {
           </div>
         </CardContent>
       </Card>
+
+      {configured && <TelegramEmojiPanel />}
 
       {/* Dashboard + status */}
       {configured && (

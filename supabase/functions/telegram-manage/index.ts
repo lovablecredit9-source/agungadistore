@@ -1,5 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { prepareTg, settleTg, emojiState, importEmojiPack } from "../_shared/tg-emoji-store.ts";
+import { DEFAULT_PACKS, emojiKey, keptCustomEmoji, packNameFromInput } from "../_shared/tg-emoji.ts";
 
 const PROJECT_REF = "qhkcohwrforhqjylaapo";
 const WEBHOOK_URL = `https://${PROJECT_REF}.supabase.co/functions/v1/telegram-webhook`;
@@ -28,7 +30,15 @@ const BROADCAST_MAX = 3000;          // max recipients per broadcast
 const BROADCAST_BATCH = 25;          // Telegram ~30 msg/s global limit
 const BROADCAST_COOLDOWN_MS = 5 * 60 * 1000;
 
+// Outgoing messages get the shared custom emoji / button colours; plain payload if Telegram rejects them.
 async function tgApi(token: string, method: string, payload: unknown, timeoutMs = 10000): Promise<any> {
+  const prep = await prepareTg(method, payload);
+  const r = await tgApiRaw(token, method, prep.payload, timeoutMs);
+  if (prep.changed && await settleTg(prep, r) === "retry") return tgApiRaw(token, method, payload, timeoutMs);
+  return r;
+}
+
+async function tgApiRaw(token: string, method: string, payload: unknown, timeoutMs = 10000): Promise<any> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -202,6 +212,89 @@ Deno.serve(async (req) => {
         return json({ error: blocked ? "Owner belum /start bot atau memblokir bot." : FRIENDLY_TG_ERROR }, 400);
       }
       return json({ success: true });
+    }
+
+    // ===== Emoji premium (custom emoji) & warna tombol =====
+    if (action === "emoji_get") {
+      const st = await emojiState(true);
+      const packs: Record<string, number> = {};
+      const manual: { emoji: string; custom_emoji_id: string }[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data } = await admin.from("telegram_emoji_map").select("emoji, custom_emoji_id, set_name, source").order("emoji").range(from, from + 999);
+        for (const r of data ?? []) {
+          if (r.source === "manual") manual.push({ emoji: r.emoji, custom_emoji_id: r.custom_emoji_id });
+          else packs[r.set_name || "-"] = (packs[r.set_name || "-"] || 0) + 1;
+        }
+        if (!data || data.length < 1000) break;
+      }
+      const { data: fresh } = await admin.from("telegram_bot_config").select("emoji_checked_at").limit(1).maybeSingle();
+      return json({
+        settings: st.settings, total: Object.keys(st.map).length, checked_at: fresh?.emoji_checked_at ?? null,
+        packs: Object.entries(packs).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+        manual, default_packs: DEFAULT_PACKS,
+      });
+    }
+
+    if (action === "emoji_save") {
+      if (!existing?.id) return json({ error: "Bot belum dikonfigurasi" }, 400);
+      const icons = ["auto", "on", "off"].includes(String(body.icons)) ? String(body.icons) : "auto";
+      const { error } = await admin.from("telegram_bot_config").update({
+        emoji_enabled: body.enabled !== false, emoji_button_colors: body.colors !== false, emoji_button_icons: icons,
+      }).eq("id", existing.id);
+      if (error) return json({ error: "Gagal menyimpan pengaturan emoji." }, 500);
+      await emojiState(true);
+      return json({ success: true });
+    }
+
+    if (action === "emoji_import") {
+      if (!existing?.bot_token) return json({ error: "Bot belum dikonfigurasi" }, 400);
+      const names = body.defaults ? DEFAULT_PACKS : [packNameFromInput(String(body.pack || ""))];
+      if (!names[0]) return json({ error: "Isi link pack emoji, contoh: https://t.me/addemoji/FinanceEmoji" }, 400);
+      const results = [];
+      for (const n of names) results.push({ name: n, ...(await importEmojiPack(existing.bot_token, n as string, !!body.replace)) });
+      if (!results.some((r) => r.ok)) return json({ error: `Telegram menolak pack ini: ${results[0].error}` }, 400);
+      await emojiState(true);
+      return json({ success: true, results });
+    }
+
+    if (action === "emoji_remove_pack") {
+      const name = String(body.pack || "");
+      if (!name) return json({ error: "Nama pack wajib" }, 400);
+      const { error } = await admin.from("telegram_emoji_map").delete().eq("set_name", name).eq("source", "pack");
+      if (error) return json({ error: "Gagal menghapus pack." }, 500);
+      await emojiState(true);
+      return json({ success: true });
+    }
+
+    if (action === "emoji_set") {
+      const emoji = emojiKey(String(body.emoji || "").trim());
+      const id = String(body.custom_emoji_id || "").trim();
+      if (!emoji || emoji.length > 16) return json({ error: "Isi satu emoji biasa yang mau diganti." }, 400);
+      if (id && !/^\d{5,25}$/.test(id)) return json({ error: "ID emoji premium harus berupa angka." }, 400);
+      const q = id
+        ? admin.from("telegram_emoji_map").upsert({ emoji, custom_emoji_id: id, set_name: null, source: "manual", updated_at: new Date().toISOString() }, { onConflict: "emoji" })
+        : admin.from("telegram_emoji_map").delete().eq("emoji", emoji);
+      const { error } = await q;
+      if (error) return json({ error: "Gagal menyimpan emoji." }, 500);
+      await emojiState(true);
+      return json({ success: true });
+    }
+
+    if (action === "emoji_test") {
+      if (!existing?.bot_token || !existing.owner_id) return json({ error: "Isi token & ID owner dulu" }, 400);
+      const st = await emojiState(true);
+      const r = await tgApi(existing.bot_token, "sendMessage", {
+        chat_id: existing.owner_id, parse_mode: "HTML",
+        text: "🚀 <b>Tes Emoji Premium</b>\n\n💰 Saldo  ·  🛒 Belanja  ·  🔥 Streak  ·  💎 Gem\n⭐ Kalau emoji di atas bergerak, emoji premium sudah aktif.",
+        reply_markup: { inline_keyboard: [
+          [{ text: "🛒 Belanja", callback_data: "produk" }, { text: "💰 Saldo", callback_data: "saldo" }],
+          [{ text: "✅ Konfirmasi", callback_data: "menu" }, { text: "❌ Batal", callback_data: "batal" }],
+          [{ text: "🏠 Menu Utama", callback_data: "menu" }],
+        ] },
+      });
+      if (!r.ok) return json({ error: r.error_code === 403 ? "Owner belum /start bot atau memblokir bot." : FRIENDLY_TG_ERROR }, 400);
+      const kept = keptCustomEmoji(r.result);
+      return json({ success: true, premium: kept, mapped: Object.keys(st.map).length, enabled: st.settings.enabled });
     }
 
     if (action === "clear") {

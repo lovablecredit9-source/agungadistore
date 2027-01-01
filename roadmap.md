@@ -236,3 +236,10 @@
 - [x] Login admin di ponsel yang sama menimpa sesi akun Saldo sehingga pembelian ditolak: sesi admin dan akun Saldo kini berdampingan (diuji di layar dengan akun admin asli dan akun Purit sampai dialog PIN).
 - [x] Server terbukti bisa menjual tiga tier ke akun Purit (simulasi yang dibatalkan) dan pembayaran penuh lulus dengan akun uji sementara.
 - [ ] Menunggu pemilik: tulisan error persisnya, untuk memastikan tidak ada penyebab kedua; pembayaran dengan PIN asli akun Purit belum bisa saya uji.
+
+## Emoji premium & tombol berwarna bot Telegram (1 Jan 2027)
+- [x] Semua pesan dan tombol bot toko, notifikasi, siaran admin, dan bot sewaan melewati satu aturan emoji premium + warna tombol (diuji: /menu, /saldo, /produk, /help sebagai owner; pesan tes dari panel admin).
+- [x] Panel admin Telegram: status Premium, saklar, tambah/hapus pack, atur satu emoji, kirim tes (diuji layar besar dan ponsel).
+- [ ] Menunggu pemilik: akun pemilik bot berlangganan Telegram Premium agar emoji animasi dan ikon tombol tampil (Telegram saat ini mengubahnya jadi emoji biasa).
+- [ ] Belum diuji: bot sewaan sungguhan (1 bot aktif, butuh pesan dari Telegram asli), siaran ke banyak pengguna, caption foto/dokumen.
+

@@ -1779,6 +1779,7 @@ export type Database = {
           last_error: string | null
           name: string
           owner_telegram_id: string | null
+          premium_emoji_ok: boolean
           rental_id: string
           runtime: string
           started_at: string | null
@@ -1802,6 +1803,7 @@ export type Database = {
           last_error?: string | null
           name: string
           owner_telegram_id?: string | null
+          premium_emoji_ok?: boolean
           rental_id: string
           runtime?: string
           started_at?: string | null
@@ -1824,6 +1826,7 @@ export type Database = {
           last_error?: string | null
           name?: string
           owner_telegram_id?: string | null
+          premium_emoji_ok?: boolean
           rental_id?: string
           runtime?: string
           started_at?: string | null
@@ -15743,6 +15746,11 @@ export type Database = {
           bot_token: string
           bot_username: string
           created_at: string
+          emoji_button_colors: boolean
+          emoji_button_icons: string
+          emoji_checked_at: string | null
+          emoji_enabled: boolean
+          emoji_premium_ok: boolean
           enabled: boolean
           force_join_channel_id: string | null
           force_join_channel_url: string | null
@@ -15766,6 +15774,11 @@ export type Database = {
           bot_token?: string
           bot_username?: string
           created_at?: string
+          emoji_button_colors?: boolean
+          emoji_button_icons?: string
+          emoji_checked_at?: string | null
+          emoji_enabled?: boolean
+          emoji_premium_ok?: boolean
           enabled?: boolean
           force_join_channel_id?: string | null
           force_join_channel_url?: string | null
@@ -15788,6 +15801,11 @@ export type Database = {
           bot_token?: string
           bot_username?: string
           created_at?: string
+          emoji_button_colors?: boolean
+          emoji_button_icons?: string
+          emoji_checked_at?: string | null
+          emoji_enabled?: boolean
+          emoji_premium_ok?: boolean
           enabled?: boolean
           force_join_channel_id?: string | null
           force_join_channel_url?: string | null
@@ -15957,6 +15975,31 @@ export type Database = {
           source?: string | null
           status?: string
           visitor_id?: string | null
+        }
+        Relationships: []
+      }
+      telegram_emoji_map: {
+        Row: {
+          custom_emoji_id: string
+          emoji: string
+          set_name: string | null
+          source: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          custom_emoji_id: string
+          emoji: string
+          set_name?: string | null
+          source?: string
+          updated_at?: string
+        }
+        Update: {
+          custom_emoji_id?: string
+          emoji?: string
+          set_name?: string | null
+          source?: string
+          updated_at?: string
         }
         Relationships: []
       }

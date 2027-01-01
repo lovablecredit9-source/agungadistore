@@ -3,6 +3,7 @@
 // Also: ?flush=1 (internal) sends queued owner expiry messages.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { decryptToken, hookSecret, safeEqual, redact } from "../_shared/bot-crypto.ts";
+import { prepareTg, settleTg, type TgScope } from "../_shared/tg-emoji-store.ts";
 import { replyFor, callbackReply, keyboardFor, parseCommand, type BotSpec } from "../_shared/bot-spec.ts";
 
 const ok = () => new Response("ok");
@@ -15,9 +16,16 @@ function left(exp: string) {
 }
 const wib = (d: string) => new Date(d).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " WIB";
 
-async function send(token: string, chatId: number | string, text: string, markup?: unknown) {
-  const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}) }) });
-  const j = await r.json().catch(() => ({}));
+async function send(token: string, chatId: number | string, text: string, markup?: unknown, scope?: TgScope) {
+  const plain = { chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}) };
+  const call = async (body: unknown) => {
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return await r.json().catch(() => ({}));
+  };
+  // Custom emoji + coloured buttons, same rules as the store bot; plain message if Telegram rejects them.
+  const prep = await prepareTg("sendMessage", plain, scope);
+  let j = await call(prep.payload);
+  if (await settleTg(prep, j) === "retry") j = await call(plain);
   return { ok: !!j.ok, message_id: j.result?.message_id as number | undefined, error: j.description as string | undefined };
 }
 
@@ -33,11 +41,11 @@ Deno.serve(async (req) => {
     if (!sec?.token || !safeEqual(req.headers.get("x-tg-internal"), sec.token)) return new Response("Unauthorized", { status: 401 });
     const { data: q } = await db.from("bot_notifications").select("id, bot_id, rental_id").eq("channel", "owner_telegram").eq("status", "queued").limit(50);
     for (const n of q ?? []) {
-      const { data: b } = await db.from("bot_instances").select("id, bot_token, owner_telegram_id").eq("id", n.bot_id).maybeSingle();
+      const { data: b } = await db.from("bot_instances").select("id, bot_token, owner_telegram_id, premium_emoji_ok").eq("id", n.bot_id).maybeSingle();
       const { data: r } = await db.from("bot_rentals").select("last_transaction_id").eq("id", n.rental_id).maybeSingle();
       const tok = await decryptToken(b?.bot_token ?? null).catch(() => null);
       if (!tok || !b?.owner_telegram_id) { await db.from("bot_notifications").update({ status: "failed", detail: "token/owner kosong" }).eq("id", n.id); continue; }
-      const res = await send(tok, b.owner_telegram_id, `⚠️ Masa sewa bot Anda telah berakhir.\n\nBot sementara dibekukan.\n\nSilakan perpanjang masa sewa di AGUNG ADI STORE untuk mengaktifkan bot kembali.\n\nID Transaksi: ${r?.last_transaction_id ?? "-"}\n\nStatus: EXPIRED`);
+      const res = await send(tok, b.owner_telegram_id, `⚠️ Masa sewa bot Anda telah berakhir.\n\nBot sementara dibekukan.\n\nSilakan perpanjang masa sewa di AGUNG ADI STORE untuk mengaktifkan bot kembali.\n\nID Transaksi: ${r?.last_transaction_id ?? "-"}\n\nStatus: EXPIRED`, undefined, { rentalBotId: b.id, premium: !!b.premium_emoji_ok });
       await db.from("bot_notifications").update({ status: res.ok ? "sent" : "failed", detail: res.ok ? `message_id ${res.message_id}` : redact(res.error ?? "error").slice(0, 200) }).eq("id", n.id);
       await log(b.id, res.ok ? `Pesan expired terkirim ke owner (message_id ${res.message_id})` : `Pesan expired ke owner gagal: ${res.error}`, res.ok ? "info" : "warn");
     }
@@ -54,11 +62,12 @@ Deno.serve(async (req) => {
     const cbq = update.callback_query;
     const msg = update.message ?? update.edited_message ?? (cbq ? { ...cbq.message, from: cbq.from, text: "" } : null);
     if (typeof update.update_id !== "number" || !msg?.chat?.id) return ok();
-    const { data: bot } = await db.from("bot_instances").select("id, name, status, bot_token, current_version, rental_id, deleted_at, webhook_set").eq("id", botId).maybeSingle();
+    const { data: bot } = await db.from("bot_instances").select("id, name, status, bot_token, current_version, rental_id, deleted_at, webhook_set, premium_emoji_ok").eq("id", botId).maybeSingle();
     if (!bot || bot.deleted_at || !bot.webhook_set) return ok(); // stopped: no logic runs
     const { data: rental } = await db.from("bot_rentals").select("status, expires_at, last_transaction_id").eq("id", bot.rental_id).maybeSingle();
     const token = await decryptToken(bot.bot_token);
     if (!token) return ok();
+    const scope: TgScope = { rentalBotId: bot.id, premium: !!bot.premium_emoji_ok };
 
     const text: string = typeof msg.text === "string" ? msg.text : "";
     const isCommand = text.trim().startsWith("/");
@@ -67,7 +76,7 @@ Deno.serve(async (req) => {
 
     const expired = !rental || rental.status !== "ACTIVE" || new Date(rental.expires_at) <= new Date();
     if (expired) {
-      const r = await send(token, msg.chat.id, `${EXPIRED_MSG}\n\nID Transaksi: ${rental?.last_transaction_id ?? "-"}`);
+      const r = await send(token, msg.chat.id, `${EXPIRED_MSG}\n\nID Transaksi: ${rental?.last_transaction_id ?? "-"}`, undefined, scope);
       await log(bot.id, `Update ${update.update_id} saat sewa habis → pesan perpanjang ${r.ok ? `terkirim (message_id ${r.message_id})` : `gagal: ${r.error}`}`, "warn");
       return ok();
     }
@@ -86,7 +95,7 @@ Deno.serve(async (req) => {
       const c = callbackReply(spec, data, ctx);
       await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ callback_query_id: cbq.id, ...(c.reply ? {} : { text: "Tombol ini belum didukung versi bot ini" }) }) }).catch(() => null);
       if (!c.reply) { await log(bot.id, `Tombol "${data.slice(0, 40)}" ditekan (v${ver.version}), tidak ada handler`, "warn"); return ok(); }
-      const r = await send(token, msg.chat.id, c.reply, keyboardFor(spec, c.key));
+      const r = await send(token, msg.chat.id, c.reply, keyboardFor(spec, c.key), scope);
       await log(bot.id, `Tombol "${data.slice(0, 40)}" dari ${cbq.from?.id ?? "?"} → v${ver.version} ${r.ok ? `dibalas (message_id ${r.message_id})` : `gagal kirim: ${r.error}`}`, r.ok ? "info" : "error");
       return ok();
     }
@@ -98,7 +107,7 @@ Deno.serve(async (req) => {
         : `Update ${update.update_id} diterima (v${ver.version}), tidak ada handler pesan biasa`, isCommand ? "warn" : "info");
       return ok();
     }
-    const r = await send(token, msg.chat.id, reply, keyboardFor(spec, key ?? null));
+    const r = await send(token, msg.chat.id, reply, keyboardFor(spec, key ?? null), scope);
     await log(bot.id, `update=${update.update_id} chat=${msg.chat.id} handler=${key ?? "fallback"} ${isCommand ? "command=" + (parsed?.cmd ?? "?") : "Pesan"} dari ${msg.from?.id ?? "?"} → v${ver.version} ${r.ok ? `dibalas (message_id ${r.message_id})` : `gagal kirim: ${r.error}`}`, r.ok ? "info" : "error");
     if (!r.ok) await db.from("bot_instances").update({ last_error: redact(r.error ?? "sendMessage gagal").slice(0, 300) }).eq("id", bot.id);
     return ok();

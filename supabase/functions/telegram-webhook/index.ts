@@ -9,11 +9,29 @@ import {
   welcomeText, welcomeKeyboard, grantedText, GRANTED_KB, incompleteText, incompleteKeyboard,
   errorText, ERROR_KB, ownerText, OWNER_WELCOME_KB, type MemberCheck,
 } from "../_shared/force-join.ts";
+import { prepareTg, settleTg, emojiState } from "../_shared/tg-emoji-store.ts";
+import { decorateForm } from "../_shared/tg-emoji.ts";
 
 const WEB_URL = "https://agungadistore.lovable.app";
 const WA_NUMBER = "6285769302532";
 
+// Every outgoing message/keyboard passes here: custom emoji + button colours are added centrally,
+// and the plain payload is sent instead if Telegram rejects the decoration.
 async function tgApi(token: string, method: string, payload: unknown): Promise<Response> {
+  const prep = await prepareTg(method, payload);
+  const res = await tgApiRaw(token, method, prep.payload);
+  if (!prep.changed) return res;
+  const j = await res.clone().json().catch(() => null);
+  if (await settleTg(prep, j) === "retry") return tgApiRaw(token, method, payload);
+  return res;
+}
+
+async function tgFormFields(method: string, fields: Record<string, string>): Promise<Record<string, string>> {
+  const st = await emojiState();
+  return decorateForm(method, fields, st.map, st.settings);
+}
+
+async function tgApiRaw(token: string, method: string, payload: unknown): Promise<Response> {
   const url = `https://api.telegram.org/bot${token}/${method}`;
   const body = JSON.stringify(payload);
   let lastErr: unknown = null;
@@ -118,9 +136,8 @@ async function tgSendPhotoBytes(
 ) {
   const form = new FormData();
   form.append("chat_id", chatId);
-  form.append("caption", caption);
-  form.append("parse_mode", "HTML");
-  if (replyMarkup) form.append("reply_markup", JSON.stringify(replyMarkup));
+  const f = await tgFormFields("sendPhoto", { caption, parse_mode: "HTML", ...(replyMarkup ? { reply_markup: JSON.stringify(replyMarkup) } : {}) });
+  for (const [k, v] of Object.entries(f)) form.append(k, v);
   form.append("photo", new Blob([bytes], { type: mimeType }), filename);
   return fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: "POST", body: form });
 }
@@ -2333,7 +2350,8 @@ async function sendTrxDownload(admin: any, token: string, chatId: string, visito
   }
   const form = new FormData();
   form.append("chat_id", chatId);
-  form.append("caption", `📥 Riwayat transaksi (${rows.length} data) — format ${fmt.toUpperCase()}`);
+  const docF = await tgFormFields("sendDocument", { caption: `📥 Riwayat transaksi (${rows.length} data) — format ${fmt.toUpperCase()}` });
+  for (const [k, v] of Object.entries(docF)) form.append(k, v);
   form.append("document", new Blob([bytes], { type: mime }), filename);
   await fetch(`https://api.telegram.org/bot${token}/sendDocument`, { method: "POST", body: form });
 }

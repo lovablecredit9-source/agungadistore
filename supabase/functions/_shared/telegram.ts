@@ -1,5 +1,6 @@
 // Shared Telegram delivery: one path for every notification (preference check,
 // idempotency via telegram_delivery_log, real Bot API result). Never logs the bot token.
+import { prepareTg, settleTg } from "./tg-emoji-store.ts";
 
 export const TG_CATEGORIES = [
   "deposit", "purchase", "order", "login", "admin_message", "balance_change", "streak",
@@ -18,7 +19,16 @@ export const escHtml = (s: string) => String(s ?? "").replace(/&/g, "&amp;").rep
 
 export type TgApiResult = { ok: boolean; message_id?: number; error_code?: number; description?: string; chat?: any };
 
+/** Sends one message with the shared custom emoji / button styling (plain payload if Telegram rejects it). */
 export async function tgSend(token: string, payload: Record<string, unknown>): Promise<TgApiResult> {
+  const prep = await prepareTg("sendMessage", payload);
+  const r = await tgSendRaw(token, prep.payload);
+  if (!prep.changed) return r;
+  const verdict = await settleTg(prep, r.ok ? { ok: true, result: r.raw } : { ok: false, error_code: r.error_code, description: r.description });
+  return verdict === "retry" ? tgSendRaw(token, payload) : r;
+}
+
+async function tgSendRaw(token: string, payload: Record<string, unknown>): Promise<TgApiResult & { raw?: unknown }> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 10000);
   try {
@@ -26,7 +36,7 @@ export async function tgSend(token: string, payload: Record<string, unknown>): P
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: ctrl.signal,
     });
     const j = await r.json().catch(() => ({ ok: false, error_code: r.status, description: "invalid_response" }));
-    if (j.ok) return { ok: true, message_id: j.result?.message_id, chat: j.result?.chat };
+    if (j.ok) return { ok: true, message_id: j.result?.message_id, chat: j.result?.chat, raw: j.result };
     return { ok: false, error_code: j.error_code ?? r.status, description: String(j.description || "telegram_error") };
   } catch (_e) {
     return { ok: false, error_code: 0, description: "network_timeout" };
