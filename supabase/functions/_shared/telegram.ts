@@ -1,6 +1,8 @@
 // Shared Telegram delivery: one path for every notification (preference check,
 // idempotency via telegram_delivery_log, real Bot API result). Never logs the bot token.
 import { prepareTg, settleTg } from "./tg-emoji-store.ts";
+import { eventForNotification } from "./tg-visual.ts";
+import { sendVisual } from "./tg-visual-store.ts";
 
 export const TG_CATEGORIES = [
   "deposit", "purchase", "order", "login", "admin_message", "balance_change", "streak",
@@ -19,9 +21,9 @@ export const escHtml = (s: string) => String(s ?? "").replace(/&/g, "&amp;").rep
 
 export type TgApiResult = { ok: boolean; message_id?: number; error_code?: number; description?: string; chat?: any };
 
-/** Sends one message with the shared custom emoji / button styling (plain payload if Telegram rejects it). */
+/** Sends one notification with the "notify" profile's button colours and icons (plain payload if Telegram rejects them). */
 export async function tgSend(token: string, payload: Record<string, unknown>): Promise<TgApiResult> {
-  const prep = await prepareTg("sendMessage", payload);
+  const prep = await prepareTg("sendMessage", payload, "notify");
   const r = await tgSendRaw(token, prep.payload);
   if (!prep.changed) return r;
   const verdict = await settleTg(prep, r.ok ? { ok: true, result: r.raw } : { ok: false, error_code: r.error_code, description: r.description });
@@ -93,6 +95,11 @@ export async function deliverTelegram(admin: any, opts: {
 
   const { data: cfg } = await admin.from("telegram_bot_config").select("bot_token, enabled").limit(1).maybeSingle();
   if (!cfg?.bot_token || !cfg.enabled) { await finish("skipped", { reason: "bot_off" }); log("skipped", { reason: "bot_off" }); return { status: "skipped", reason: "bot_off" }; }
+
+  // Optional animation before the text (sticker/GIF, works without Telegram Premium). Limited by the
+  // notify profile's cooldown, and a failure never blocks the notification itself.
+  const event = eventForNotification(opts.category, opts.text);
+  if (event) await sendVisual({ token: cfg.bot_token, botKey: "store", profile: "notify", chatId: link.telegram_chat_id, slot: event }).catch(() => null);
 
   let r = await tgSend(cfg.bot_token, { chat_id: link.telegram_chat_id, text: opts.text, parse_mode: "HTML", disable_web_page_preview: true });
   if (!r.ok && r.error_code === 400 && /parse|entit/i.test(r.description || "")) {

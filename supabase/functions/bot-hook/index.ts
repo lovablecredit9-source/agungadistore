@@ -4,6 +4,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { decryptToken, hookSecret, safeEqual, redact } from "../_shared/bot-crypto.ts";
 import { prepareTg, settleTg, type TgScope } from "../_shared/tg-emoji-store.ts";
+import { headerPlan } from "../_shared/tg-visual.ts";
+import { sendVisual } from "../_shared/tg-visual-store.ts";
 import { replyFor, callbackReply, keyboardFor, parseCommand, type BotSpec } from "../_shared/bot-spec.ts";
 
 const ok = () => new Response("ok");
@@ -22,7 +24,7 @@ async function send(token: string, chatId: number | string, text: string, markup
     const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return await r.json().catch(() => ({}));
   };
-  // Custom emoji + coloured buttons, same rules as the store bot; plain message if Telegram rejects them.
+  // Coloured buttons + Unicode icons of the "rental" profile; plain message if Telegram rejects them.
   const prep = await prepareTg("sendMessage", plain, scope);
   let j = await call(prep.payload);
   if (await settleTg(prep, j) === "retry") j = await call(plain);
@@ -41,11 +43,11 @@ Deno.serve(async (req) => {
     if (!sec?.token || !safeEqual(req.headers.get("x-tg-internal"), sec.token)) return new Response("Unauthorized", { status: 401 });
     const { data: q } = await db.from("bot_notifications").select("id, bot_id, rental_id").eq("channel", "owner_telegram").eq("status", "queued").limit(50);
     for (const n of q ?? []) {
-      const { data: b } = await db.from("bot_instances").select("id, bot_token, owner_telegram_id, premium_emoji_ok").eq("id", n.bot_id).maybeSingle();
+      const { data: b } = await db.from("bot_instances").select("id, bot_token, owner_telegram_id").eq("id", n.bot_id).maybeSingle();
       const { data: r } = await db.from("bot_rentals").select("last_transaction_id").eq("id", n.rental_id).maybeSingle();
       const tok = await decryptToken(b?.bot_token ?? null).catch(() => null);
       if (!tok || !b?.owner_telegram_id) { await db.from("bot_notifications").update({ status: "failed", detail: "token/owner kosong" }).eq("id", n.id); continue; }
-      const res = await send(tok, b.owner_telegram_id, `⚠️ Masa sewa bot Anda telah berakhir.\n\nBot sementara dibekukan.\n\nSilakan perpanjang masa sewa di AGUNG ADI STORE untuk mengaktifkan bot kembali.\n\nID Transaksi: ${r?.last_transaction_id ?? "-"}\n\nStatus: EXPIRED`, undefined, { rentalBotId: b.id, premium: !!b.premium_emoji_ok });
+      const res = await send(tok, b.owner_telegram_id, `⚠️ Masa sewa bot Anda telah berakhir.\n\nBot sementara dibekukan.\n\nSilakan perpanjang masa sewa di AGUNG ADI STORE untuk mengaktifkan bot kembali.\n\nID Transaksi: ${r?.last_transaction_id ?? "-"}\n\nStatus: EXPIRED`, undefined, { rentalBotId: b.id });
       await db.from("bot_notifications").update({ status: res.ok ? "sent" : "failed", detail: res.ok ? `message_id ${res.message_id}` : redact(res.error ?? "error").slice(0, 200) }).eq("id", n.id);
       await log(b.id, res.ok ? `Pesan expired terkirim ke owner (message_id ${res.message_id})` : `Pesan expired ke owner gagal: ${res.error}`, res.ok ? "info" : "warn");
     }
@@ -62,12 +64,12 @@ Deno.serve(async (req) => {
     const cbq = update.callback_query;
     const msg = update.message ?? update.edited_message ?? (cbq ? { ...cbq.message, from: cbq.from, text: "" } : null);
     if (typeof update.update_id !== "number" || !msg?.chat?.id) return ok();
-    const { data: bot } = await db.from("bot_instances").select("id, name, status, bot_token, current_version, rental_id, deleted_at, webhook_set, premium_emoji_ok").eq("id", botId).maybeSingle();
+    const { data: bot } = await db.from("bot_instances").select("id, name, status, bot_token, current_version, rental_id, deleted_at, webhook_set").eq("id", botId).maybeSingle();
     if (!bot || bot.deleted_at || !bot.webhook_set) return ok(); // stopped: no logic runs
     const { data: rental } = await db.from("bot_rentals").select("status, expires_at, last_transaction_id").eq("id", bot.rental_id).maybeSingle();
     const token = await decryptToken(bot.bot_token);
     if (!token) return ok();
-    const scope: TgScope = { rentalBotId: bot.id, premium: !!bot.premium_emoji_ok };
+    const scope: TgScope = { rentalBotId: bot.id };
 
     const text: string = typeof msg.text === "string" ? msg.text : "";
     const isCommand = text.trim().startsWith("/");
@@ -107,7 +109,18 @@ Deno.serve(async (req) => {
         : `Update ${update.update_id} diterima (v${ver.version}), tidak ada handler pesan biasa`, isCommand ? "warn" : "info");
       return ok();
     }
-    const r = await send(token, msg.chat.id, reply, keyboardFor(spec, key ?? null), scope);
+    // /start and /menu: welcome animation, then the reply under the "Sewa Bot" header when it fits a caption.
+    // Each rented bot caches its own Telegram file_id; any failure falls back to the plain text reply.
+    let r: { ok: boolean; message_id?: number; error?: string } | null = null;
+    if (parsed && (parsed.cmd === "/start" || parsed.cmd === "/menu")) {
+      const botKey = `rental:${bot.id}`;
+      if (parsed.cmd === "/start") await sendVisual({ token, botKey, profile: "rental", chatId: msg.chat.id, slot: "welcome" });
+      if (headerPlan({ hasHeader: true, text: reply, isEdit: false }) === "caption") {
+        const v = await sendVisual({ token, botKey, profile: "rental", chatId: msg.chat.id, slot: "menu_rental", skipCooldown: true, caption: reply, replyMarkup: keyboardFor(spec, key ?? null) });
+        if (v.ok) r = { ok: true, message_id: v.message_id };
+      }
+    }
+    r ??= await send(token, msg.chat.id, reply, keyboardFor(spec, key ?? null), scope);
     await log(bot.id, `update=${update.update_id} chat=${msg.chat.id} handler=${key ?? "fallback"} ${isCommand ? "command=" + (parsed?.cmd ?? "?") : "Pesan"} dari ${msg.from?.id ?? "?"} → v${ver.version} ${r.ok ? `dibalas (message_id ${r.message_id})` : `gagal kirim: ${r.error}`}`, r.ok ? "info" : "error");
     if (!r.ok) await db.from("bot_instances").update({ last_error: redact(r.error ?? "sendMessage gagal").slice(0, 300) }).eq("id", bot.id);
     return ok();

@@ -16265,6 +16265,301 @@ export type Database = {
         }
         Relationships: []
       }
+      tg_asset_categories: {
+        Row: {
+          emoji: string
+          is_active: boolean
+          key: string
+          name: string
+          sort: number
+        }
+        ComputedFields: never
+        Insert: {
+          emoji?: string
+          is_active?: boolean
+          key: string
+          name: string
+          sort?: number
+        }
+        Update: {
+          emoji?: string
+          is_active?: boolean
+          key?: string
+          name?: string
+          sort?: number
+        }
+        Relationships: []
+      }
+      tg_asset_files: {
+        Row: {
+          asset_id: string
+          bot_key: string
+          created_at: string
+          file_id: string
+          file_unique_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          asset_id: string
+          bot_key: string
+          created_at?: string
+          file_id: string
+          file_unique_id?: string | null
+        }
+        Update: {
+          asset_id?: string
+          bot_key?: string
+          created_at?: string
+          file_id?: string
+          file_unique_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tg_asset_files_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
+            referencedRelation: "tg_assets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tg_assets: {
+        Row: {
+          bytes: number
+          category: string
+          code: string
+          color: string
+          content_hash: string | null
+          created_at: string
+          design: string
+          emoji: string
+          height: number | null
+          id: string
+          is_active: boolean
+          is_builtin: boolean
+          kind: string
+          mime: string
+          name: string
+          preview_path: string | null
+          storage_path: string | null
+          transparent: boolean
+          updated_at: string
+          usage_note: string
+          width: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          bytes?: number
+          category: string
+          code: string
+          color?: string
+          content_hash?: string | null
+          created_at?: string
+          design?: string
+          emoji?: string
+          height?: number | null
+          id?: string
+          is_active?: boolean
+          is_builtin?: boolean
+          kind: string
+          mime?: string
+          name: string
+          preview_path?: string | null
+          storage_path?: string | null
+          transparent?: boolean
+          updated_at?: string
+          usage_note?: string
+          width?: number | null
+        }
+        Update: {
+          bytes?: number
+          category?: string
+          code?: string
+          color?: string
+          content_hash?: string | null
+          created_at?: string
+          design?: string
+          emoji?: string
+          height?: number | null
+          id?: string
+          is_active?: boolean
+          is_builtin?: boolean
+          kind?: string
+          mime?: string
+          name?: string
+          preview_path?: string | null
+          storage_path?: string | null
+          transparent?: boolean
+          updated_at?: string
+          usage_note?: string
+          width?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tg_assets_category_fkey"
+            columns: ["category"]
+            isOneToOne: false
+            referencedRelation: "tg_asset_categories"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
+      tg_button_icons: {
+        Row: {
+          emoji: string
+          label: string
+          profile: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          emoji: string
+          label: string
+          profile: string
+          updated_at?: string
+        }
+        Update: {
+          emoji?: string
+          label?: string
+          profile?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tg_button_icons_profile_fkey"
+            columns: ["profile"]
+            isOneToOne: false
+            referencedRelation: "tg_visual_profiles"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
+      tg_visual_log: {
+        Row: {
+          asset_code: string
+          bot_key: string
+          chat_id: string
+          created_at: string
+          detail: string
+          id: number
+          method: string
+          profile: string
+          slot: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_code?: string
+          bot_key?: string
+          chat_id?: string
+          created_at?: string
+          detail?: string
+          id?: never
+          method?: string
+          profile?: string
+          slot?: string
+          status: string
+        }
+        Update: {
+          asset_code?: string
+          bot_key?: string
+          chat_id?: string
+          created_at?: string
+          detail?: string
+          id?: never
+          method?: string
+          profile?: string
+          slot?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      tg_visual_profiles: {
+        Row: {
+          animations_enabled: boolean
+          button_colors: boolean
+          button_icons: boolean
+          cooldown_seconds: number
+          enabled: boolean
+          headers_enabled: boolean
+          key: string
+          name: string
+          sort: number
+          theme: string
+          updated_at: string
+          use_shared: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          animations_enabled?: boolean
+          button_colors?: boolean
+          button_icons?: boolean
+          cooldown_seconds?: number
+          enabled?: boolean
+          headers_enabled?: boolean
+          key: string
+          name: string
+          sort?: number
+          theme?: string
+          updated_at?: string
+          use_shared?: boolean
+        }
+        Update: {
+          animations_enabled?: boolean
+          button_colors?: boolean
+          button_icons?: boolean
+          cooldown_seconds?: number
+          enabled?: boolean
+          headers_enabled?: boolean
+          key?: string
+          name?: string
+          sort?: number
+          theme?: string
+          updated_at?: string
+          use_shared?: boolean
+        }
+        Relationships: []
+      }
+      tg_visual_slots: {
+        Row: {
+          asset_id: string | null
+          enabled: boolean
+          profile: string
+          slot: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_id?: string | null
+          enabled?: boolean
+          profile: string
+          slot: string
+          updated_at?: string
+        }
+        Update: {
+          asset_id?: string | null
+          enabled?: boolean
+          profile?: string
+          slot?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tg_visual_slots_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
+            referencedRelation: "tg_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tg_visual_slots_profile_fkey"
+            columns: ["profile"]
+            isOneToOne: false
+            referencedRelation: "tg_visual_profiles"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
       ticket_internal_notes: {
         Row: {
           author: string | null

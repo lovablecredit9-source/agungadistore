@@ -9,16 +9,44 @@ import {
   welcomeText, welcomeKeyboard, grantedText, GRANTED_KB, incompleteText, incompleteKeyboard,
   errorText, ERROR_KB, ownerText, OWNER_WELCOME_KB, type MemberCheck,
 } from "../_shared/force-join.ts";
-import { prepareTg, settleTg, emojiState } from "../_shared/tg-emoji-store.ts";
+import { prepareTg, settleTg } from "../_shared/tg-emoji-store.ts";
 import { decorateForm } from "../_shared/tg-emoji.ts";
+import { eventForText, headerPlan, profileForKey, slotForCallback, slotForCommand, type ProfileKey } from "../_shared/tg-visual.ts";
+import { buttonSettings, editHeader, resolveVisual, sendVisual } from "../_shared/tg-visual-store.ts";
 
 const WEB_URL = "https://agungadistore.lovable.app";
 const WA_NUMBER = "6285769302532";
 
-// Every outgoing message/keyboard passes here: custom emoji + button colours are added centrally,
-// and the plain payload is sent instead if Telegram rejects the decoration.
+// What the current update is about, per chat: which menu header fits, which bot profile styles it,
+// and whether the pressed message is a media message (those cannot be edited into plain text).
+type VisualCtx = { slot: string | null; profile: ProfileKey; mediaMsgId: number | null; replaced: Map<number, { id: number; media: boolean }> };
+const visualCtx = new Map<string, VisualCtx>();
+// deno-lint-ignore no-explicit-any
+function beginVisualCtx(update: any) {
+  const cq = update?.callback_query;
+  const m = cq?.message ?? update?.message;
+  const cid = String(m?.chat?.id ?? cq?.from?.id ?? "");
+  if (!cid) return;
+  const raw = cq ? String(cq.data || "") : String(update?.message?.text || "").trim().split(/\s+/)[0].toLowerCase();
+  if (visualCtx.size > 2000) visualCtx.clear();
+  visualCtx.set(cid, {
+    slot: cq ? slotForCallback(raw) : slotForCommand(raw), profile: profileForKey(raw),
+    mediaMsgId: cq && (m?.photo || m?.animation || m?.document || m?.video) ? m.message_id : null, replaced: new Map(),
+  });
+}
+
+// Every outgoing message/keyboard passes here: button colours + Unicode icons are added centrally
+// (plain payload if Telegram rejects them), and result messages get their animation first.
 async function tgApi(token: string, method: string, payload: unknown): Promise<Response> {
-  const prep = await prepareTg(method, payload);
+  // deno-lint-ignore no-explicit-any
+  const p = payload as any;
+  const chat = p?.chat_id != null ? String(p.chat_id) : "";
+  const profile = visualCtx.get(chat)?.profile ?? "main";
+  if (method === "sendMessage" && typeof p?.text === "string" && /^\d+$/.test(chat)) {
+    const ev = eventForText(p.text);
+    if (ev) await sendVisual({ token, botKey: "store", profile, chatId: chat, slot: ev });
+  }
+  const prep = await prepareTg(method, payload, profile);
   const res = await tgApiRaw(token, method, prep.payload);
   if (!prep.changed) return res;
   const j = await res.clone().json().catch(() => null);
@@ -27,8 +55,7 @@ async function tgApi(token: string, method: string, payload: unknown): Promise<R
 }
 
 async function tgFormFields(method: string, fields: Record<string, string>): Promise<Record<string, string>> {
-  const st = await emojiState();
-  return decorateForm(method, fields, st.map, st.settings);
+  return decorateForm(method, fields, await buttonSettings("main"));
 }
 
 async function tgApiRaw(token: string, method: string, payload: unknown): Promise<Response> {
@@ -387,14 +414,58 @@ async function sendWelcomeImage(token: string, chatId: string, from: any) {
 // Send a new message, OR edit an existing one (used on button clicks to avoid spam).
 // When editMsgId is set the current message is edited in place; otherwise a new
 // message is sent. Falls back to sendMessage if the edit fails.
+// Menus that have a header picture are sent as ONE photo message (text = caption, keyboard under it)
+// when the text fits a caption; long texts stay text, with the header as its own message on new sends.
 async function sendOrEdit(
   token: string,
   chatId: string,
   editMsgId: number | null,
   payload: Record<string, unknown>,
 ) {
-  if (editMsgId) {
-    const res = await tgApi(token, "editMessageText", { chat_id: chatId, message_id: editMsgId, ...payload });
+  const ctx = visualCtx.get(String(chatId));
+  const text = typeof payload.text === "string" ? payload.text : "";
+  const moved = editMsgId ? ctx?.replaced.get(editMsgId) : undefined;
+  const target = moved ? moved.id : editMsgId;
+  const targetIsMedia = moved ? moved.media : !!(editMsgId && ctx?.mediaMsgId === editMsgId);
+  const asResponse = (j: unknown) => new Response(JSON.stringify(j ?? { ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const remember = (id: number | undefined, media: boolean) => { if (ctx && editMsgId && id) ctx.replaced.set(editMsgId, { id, media }); };
+  const drop = (id: number) => tgApiRaw(token, "deleteMessage", { chat_id: chatId, message_id: id }).catch(() => null);
+
+  if (ctx?.slot && text) {
+    try {
+      const head = await resolveVisual(ctx.profile, ctx.slot);
+      const plan = headerPlan({ hasHeader: !!head.asset, text, isEdit: !!target });
+      const common = { token, botKey: "store", profile: ctx.profile, chatId, slot: ctx.slot };
+      const cap = { caption: text, parseMode: typeof payload.parse_mode === "string" ? payload.parse_mode : undefined, replyMarkup: payload.reply_markup };
+      if (plan === "caption") {
+        if (target && targetIsMedia) {
+          const e = await editHeader({ ...common, ...cap, messageId: target });
+          if (e.ok) return asResponse(e.json);
+        }
+        const v = await sendVisual({ ...common, ...cap, skipCooldown: true });
+        if (v.ok) {
+          if (target) await drop(target);
+          remember(v.message_id, true);
+          return asResponse(v.json);
+        }
+      } else if (plan === "separate") {
+        await sendVisual(common);
+      }
+    } catch (e) { console.error("header menu gagal, lanjut teks:", e instanceof Error ? e.message : e); }
+  }
+
+  if (target && targetIsMedia) {
+    // A photo message cannot turn into a text message in place: send the text, then remove the photo.
+    const res = await tgApi(token, "sendMessage", { chat_id: chatId, ...payload });
+    if (res.ok) {
+      const j = await res.clone().json().catch(() => null);
+      await drop(target);
+      remember(j?.result?.message_id, false);
+    }
+    return res;
+  }
+  if (target) {
+    const res = await tgApi(token, "editMessageText", { chat_id: chatId, message_id: target, ...payload });
     if (res.ok) return res;
     // e.g. "message is not modified" -> nothing to do; other errors -> send fresh
     try {
@@ -4566,6 +4637,7 @@ Deno.serve(async (req) => {
 
   const token = cfg.bot_token as string;
   const update = await req.json().catch(() => ({}));
+  beginVisualCtx(update);
 
   // ===== Rate limit + maintenance gate (server-side) =====
   {
@@ -5279,7 +5351,10 @@ Deno.serve(async (req) => {
       // Kartu sambutan bergambar otomatis (foto profil + ID + username) hanya saat /start
       if (cmd === "/start") {
         // 1) Stiker bawaan Telegram acak (animasi keren) — tampil sebentar lalu dihapus
-        const stRes = await tgSendRandomSticker(token, chatId);
+        // Animasi welcome milik toko (stiker video/TGS, tanpa Premium). Kalau animasi ini tidak tersedia,
+        // tetap pakai stiker bawaan Telegram seperti sebelumnya.
+        const wv = await sendVisual({ token, botKey: "store", profile: "main", chatId, slot: "welcome" });
+        const stRes = wv.ok || wv.reason === "cooldown" ? null : await tgSendRandomSticker(token, chatId);
         const stickerMsgId = stRes?.result?.message_id;
         if (stickerMsgId) {
           await new Promise((r) => setTimeout(r, 2200)); // biarkan animasi bermain
@@ -5288,6 +5363,7 @@ Deno.serve(async (req) => {
         // 2) Kartu welcome muncul setelah stiker dihapus
         await sendWelcomeImage(token, chatId, message.from);
       }
+      if (cmd === "/menu") await sendVisual({ token, botKey: "store", profile: "main", chatId, slot: "menu_main" });
       const now = wibNow();
       const uptime = uptimeText((cfg as any).activated_at ?? null);
       const greeting = greetingByHour();
@@ -5369,8 +5445,7 @@ Deno.serve(async (req) => {
       const uname = cfg.bot_username ? `@${cfg.bot_username}` : "Bot Telegram";
       const uptime = uptimeText((cfg as any).activated_at ?? null);
       const infoSpeed = Date.now() - reqStart;
-      await tgApi(token, "sendMessage", {
-        chat_id: chatId,
+      await sendOrEdit(token, chatId, null, {
         text: `🤖 <b>Info Bot</b>\n\nStatus: 🟢 <b>AKTIF</b>\nNama: ${uname}\nToko: <b>Agung Adi Store</b>\n👑 Owner: <b>@agungadi80</b>\n⏱️ Aktif selama: <b>${uptime}</b>\n⚡ Kecepatan bot: <b>${infoSpeed} ms</b>\n🖥️ Server: <b>${serverRegion}</b>\n\n📅 Hari: <b>${now.hari}</b>\n🗓️ Tanggal: ${now.tanggal}\n⏰ Jam: <b>${now.jam} WIB</b>\n\nKetik /start untuk membuka menu.`,
         parse_mode: "HTML",
       });
@@ -5378,8 +5453,7 @@ Deno.serve(async (req) => {
     }
 
     if (cmd === "/help" || cmd === "/bantuan") {
-      await tgApi(token, "sendMessage", {
-        chat_id: chatId,
+      await sendOrEdit(token, chatId, null, {
         text: "ℹ️ <b>Perintah Bot</b>\n\n/start - Menu utama\n/info - Status bot & waktu\n/login - Login akun saldo\n/daftar - Buat akun saldo\n/logout - Keluar akun\n/saldo - Saldo, PIN, history, ganti nama\n/pin - Ganti / buat PIN\n/gantinama - Ganti username\n/produk - Produk (beli via WA)\n/musik - Musik (play/download)\n/game - Game AI, Slot, Lucky Draw, Lucky Royale\n/quest - Quest mingguan (klaim langsung)\n/confess - Kirim confess (wajib login)\n/streak - Daily streak\n/shop - Streak Shop\n/roda - Roda diskon\n/peringkat - Peringkat pemain\n/riwayat - Riwayat transaksi (login)\n/voucher - Voucher kamu (login)\n/membership - Membership & event\n/sponsor - Sponsor / iklan\n/infotoko - Postingan admin\n/sosmed - Sosmed admin\n/batal - Batalkan proses\n\nSetiap menu punya tombol 🏠 Menu Utama untuk kembali. Ketik pesan bebas untuk chat admin (Live CS).",
         parse_mode: "HTML",
       });

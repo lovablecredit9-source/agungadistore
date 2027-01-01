@@ -1,0 +1,158 @@
+# code|Nama|kategori|bentuk|warna|glyph (L:lucide / T:teks)|emoji
+# bentuk: coin tile shield hex note burst badge gem
+fin-dollar|Dollar 3D|finance|coin|gold|T:$|💵
+fin-rupiah|Rupiah 3D|finance|coin|gold|T:Rp|💰
+fin-euro|Euro 3D|finance|coin|blue|T:€|💶
+fin-gold-coin|Koin Emas|finance|coin|gold|L:star|🪙
+fin-silver-coin|Koin Perak|finance|coin|silver|L:star|🪙
+fin-wallet|Dompet|finance|tile|orange|L:wallet|👛
+fin-banknote|Uang Kertas|finance|note|green|T:$|💵
+fin-money-bag|Kantong Uang|finance|tile|green|L:hand-coins|💰
+fin-profit|Grafik Keuntungan|finance|tile|green|L:trending-up|📈
+fin-loss|Grafik Kerugian|finance|tile|red|L:trending-down|📉
+fin-bank|Bank|finance|tile|blue|L:landmark|🏦
+fin-card|Kartu Pembayaran|finance|tile|purple|L:credit-card|💳
+fin-transfer|Transfer|finance|coin|teal|L:arrow-left-right|🔁
+fin-deposit|Deposit|finance|coin|green|L:arrow-down-to-line|📥
+fin-withdraw|Withdraw|finance|coin|orange|L:arrow-up-from-line|📤
+fin-piggy|Celengan|finance|tile|pink|L:piggy-bank|🐷
+fin-coins|Tumpukan Koin|finance|tile|gold|L:coins|🪙
+fin-crypto|Kripto|finance|coin|orange|L:bitcoin|🪙
+fin-calculator|Kalkulator|finance|tile|slate|L:calculator|🧮
+fin-vault|Brankas|finance|tile|slate|L:vault|🔐
+fin-percent|Persen|finance|burst|red|L:percent|💯
+fin-gems|Gems|finance|hex|cyan|L:gem|💎
+fin-qris|QRIS|finance|tile|indigo|L:qr-code|🔳
+fin-saldo|Saldo|finance|tile|teal|L:wallet-cards|💰
+fin-cashback|Cashback|finance|coin|pink|L:rotate-ccw|💸
+fin-chart|Grafik Batang|finance|tile|indigo|L:chart-column|📊
+fin-pie|Diagram Keuangan|finance|tile|purple|L:chart-pie|📊
+fin-scale|Neraca|finance|tile|gold|L:scale|⚖️
+store-cart|Keranjang Belanja|store|tile|blue|L:shopping-cart|🛒
+store-package|Paket|store|tile|orange|L:package|📦
+store-box|Kardus|store|tile|brown|L:box|📦
+store-product|Produk|store|tile|purple|L:shopping-bag|🛍️
+store-showcase|Etalase|store|tile|teal|L:layout-grid|🗂️
+store-shop|Toko|store|tile|red|L:store|🏪
+store-discount|Diskon|store|burst|orange|L:badge-percent|🏷️
+store-sale|Sale|store|burst|red|T:SALE|🔥
+store-gift|Hadiah|store|tile|pink|L:gift|🎁
+store-buy|Pembelian|store|coin|green|L:shopping-basket|🧺
+store-sell|Penjualan|store|coin|blue|L:hand-coins|🤝
+store-stock|Stok Produk|store|tile|slate|L:boxes|📦
+store-tag|Label Harga|store|tile|gold|L:tag|🏷️
+store-truck|Pengiriman|store|tile|indigo|L:truck|🚚
+store-voucher|Voucher|store|note|purple|L:ticket-percent|🎫
+store-flash|Flash Sale|store|burst|gold|L:zap|⚡
+store-barcode|Barcode|store|tile|slate|L:scan-barcode|🔖
+store-wishlist|Wishlist|store|tile|pink|L:heart|❤️
+store-review|Ulasan|store|tile|gold|L:message-square-heart|💬
+store-bundle|Bundel|store|tile|green|L:package-plus|📦
+trx-success|Transaksi Berhasil|transaction|badge|green|L:check|✅
+trx-pending|Transaksi Pending|transaction|badge|amber|L:clock|⏳
+trx-failed|Transaksi Gagal|transaction|badge|red|L:x|❌
+trx-confirm|Konfirmasi|transaction|tile|green|L:clipboard-check|☑️
+trx-payment|Pembayaran|transaction|tile|blue|L:hand-coins|💳
+trx-proof|Bukti Transaksi|transaction|tile|teal|L:file-check|🧾
+trx-history|Riwayat Transaksi|transaction|tile|indigo|L:history|📜
+trx-receipt|Nota|transaction|tile|slate|L:receipt|🧾
+trx-bill|Tagihan|transaction|tile|orange|L:receipt-text|🧾
+trx-in|Uang Masuk|transaction|coin|green|L:arrow-down-left|📥
+trx-out|Uang Keluar|transaction|coin|red|L:arrow-up-right|📤
+trx-refund|Refund|transaction|coin|purple|L:undo-2|↩️
+trx-scan|Scan Bayar|transaction|tile|cyan|L:scan-line|📷
+trx-id|ID Transaksi|transaction|tile|slate|L:hash|#️⃣
+trx-export|Ekspor Riwayat|transaction|tile|blue|L:file-down|📄
+trx-timer|Batas Waktu|transaction|badge|orange|L:timer|⏱️
+acc-profile|Profil|account|badge|blue|L:user-round|👤
+acc-users|Pengguna|account|tile|indigo|L:users-round|👥
+acc-reseller|Reseller|account|tile|teal|L:handshake|🤝
+acc-admin|Admin|account|shield|red|L:user-cog|🛠️
+acc-owner|Owner|account|badge|gold|L:crown|👑
+acc-customer|Pelanggan|account|tile|green|L:user-check|🙋
+acc-account|Akun|account|tile|purple|L:id-card|🪪
+acc-verify|Verifikasi|account|badge|cyan|L:badge-check|✅
+acc-login|Login|account|tile|green|L:log-in|🔑
+acc-logout|Logout|account|tile|red|L:log-out|🚪
+acc-security|Keamanan|account|shield|blue|L:shield-check|🛡️
+acc-password|Password|account|tile|slate|L:key-round|🔑
+acc-pin|PIN|account|tile|indigo|L:lock-keyhole|🔐
+acc-2fa|2FA|account|shield|purple|L:smartphone|📱
+acc-fingerprint|Sidik Jari|account|tile|teal|L:fingerprint-pattern|🫆
+acc-register|Daftar|account|tile|orange|L:user-plus|📝
+acc-banned|Diblokir|account|badge|red|L:user-x|🚫
+acc-switch|Ganti Akun|account|coin|blue|L:repeat|🔄
+svc-otp|OTP|service|tile|green|T:OTP|🔢
+svc-message|Pesan|service|tile|blue|L:message-circle|💬
+svc-notif|Notifikasi|service|badge|gold|L:bell-ring|🔔
+svc-server|Server|service|tile|slate|L:server|🖥️
+svc-api|API|service|tile|purple|T:API|🔌
+svc-bot|Bot|service|tile|cyan|L:bot|🤖
+svc-online|Sistem Online|service|badge|green|L:wifi|🟢
+svc-offline|Sistem Offline|service|badge|slate|L:wifi-off|🔴
+svc-loading|Loading|service|badge|blue|L:loader|⏳
+svc-sync|Sinkronisasi|service|coin|teal|L:refresh-cw|🔄
+svc-settings|Pengaturan|service|tile|slate|L:settings|⚙️
+svc-help|Bantuan|service|badge|orange|L:life-buoy|🆘
+svc-telegram|Telegram|service|badge|cyan|L:send|✈️
+svc-broadcast|Broadcast|service|tile|red|L:megaphone|📢
+svc-cs|Live CS|service|tile|pink|L:headset|🎧
+svc-ticket|Tiket Bantuan|service|note|blue|L:ticket|🎫
+svc-database|Database|service|tile|indigo|L:database|🗄️
+svc-cloud|Cloud|service|tile|cyan|L:cloud|☁️
+svc-link|Tautan|service|coin|purple|L:link|🔗
+svc-webhook|Webhook|service|tile|orange|L:webhook|🪝
+svc-tutorial|Tutorial|service|tile|green|L:graduation-cap|🎓
+svc-info|Info Toko|service|tile|blue|L:info|ℹ️
+svc-rental|Sewa Bot|service|tile|purple|L:bot-message-square|🤖
+svc-music|Musik|service|tile|pink|L:music|🎵
+st-success|Berhasil|status|badge|green|L:check-check|✅
+st-failed|Gagal|status|badge|red|L:circle-x|❌
+st-warning|Peringatan|status|burst|amber|L:triangle-alert|⚠️
+st-info|Informasi|status|badge|blue|L:info|ℹ️
+st-waiting|Menunggu|status|badge|amber|L:hourglass|⏳
+st-cancelled|Dibatalkan|status|badge|slate|L:ban|🚫
+st-processing|Diproses|status|badge|indigo|L:cog|⚙️
+st-done|Selesai|status|badge|teal|L:flag|🏁
+st-active|Aktif|status|badge|green|L:power|🟢
+st-inactive|Nonaktif|status|badge|slate|L:power-off|⚪
+st-new|Baru|status|burst|pink|T:NEW|🆕
+st-hot|Hot|status|burst|red|L:flame|🔥
+st-question|Pertanyaan|status|badge|purple|L:circle-question-mark|❓
+st-maintenance|Maintenance|status|tile|orange|L:wrench|🛠️
+dec-star|Bintang|decor|burst|gold|L:star|⭐
+dec-crown|Mahkota|decor|tile|gold|L:crown|👑
+dec-diamond|Berlian|decor|gem|cyan|L:diamond|💎
+dec-fire|Api|decor|badge|orange|L:flame|🔥
+dec-rocket|Roket|decor|tile|indigo|L:rocket|🚀
+dec-bolt|Petir|decor|hex|gold|L:zap|⚡
+dec-medal|Medali|decor|badge|gold|L:medal|🏅
+dec-trophy|Piala|decor|tile|gold|L:trophy|🏆
+dec-arrow|Panah|decor|coin|blue|L:arrow-right|➡️
+dec-check|Centang|decor|coin|green|L:check|✔️
+dec-shield|Perisai|decor|shield|teal|L:shield|🛡️
+dec-key|Kunci|decor|tile|gold|L:key|🔑
+dec-heart|Hati|decor|badge|pink|L:heart|❤️
+dec-sparkles|Kilau|decor|tile|purple|L:sparkles|✨
+dec-target|Target|decor|badge|red|L:target|🎯
+dec-party|Perayaan|decor|tile|pink|L:party-popper|🎉
+dec-thumb|Jempol|decor|badge|blue|L:thumbs-up|👍
+dec-pin|Lokasi|decor|tile|red|L:map-pin|📍
+dec-calendar|Kalender|decor|tile|blue|L:calendar-days|📅
+dec-clock|Jam|decor|badge|slate|L:clock-3|🕒
+dec-home|Beranda|decor|tile|green|L:house|🏠
+dec-back|Kembali|decor|coin|slate|L:arrow-left|⬅️
+dec-up|Naik|decor|coin|green|L:arrow-up|⬆️
+dec-down|Turun|decor|coin|red|L:arrow-down|⬇️
+rw-streak|Streak|reward|badge|orange|L:flame|🔥
+rw-quest|Quest|reward|tile|green|L:swords|🎯
+rw-game|Game|reward|tile|purple|L:gamepad-2|🎮
+rw-wheel|Roda Diskon|reward|badge|pink|L:ferris-wheel|🎡
+rw-firepass|Fire Pass|reward|shield|orange|L:flame-kindling|🔥
+rw-membership|Membership|reward|tile|gold|L:crown|👑
+rw-rank|Peringkat|reward|tile|blue|L:chart-no-axes-column|🏆
+rw-luck|Hoki|reward|hex|purple|L:clover|🍀
+rw-dice|Dadu|reward|tile|red|L:dices|🎲
+rw-bonus|Bonus|reward|burst|green|L:gift|🎁
+rw-ticket|Tiket Spin|reward|note|gold|L:ticket|🎟️
+rw-confess|Confess|reward|tile|pink|L:mail|💌
