@@ -4437,6 +4437,7 @@ async function forceJoinGate(admin: any, token: string, cfg: any, update: any): 
     if (cmd === "/start") {
       await ensureChat(admin, token, chat, from, false);
       await clearState(admin, chatId);
+      await sendVisual({ token, botKey: "store", profile: "admin", chatId, slot: "welcome" });
       await tgApi(token, "sendMessage", { chat_id: chatId, text: ownerText(), parse_mode: "HTML", reply_markup: OWNER_WELCOME_KB });
       return true;
     }
@@ -4526,6 +4527,7 @@ async function forceJoinGate(admin: any, token: string, cfg: any, update: any): 
   if (cmd === "/start" && result !== "error") {
     await clearState(admin, chatId);
     const pend = (c: MemberCheck) => (c.state === "joined" ? c : null);
+    await sendVisual({ token, botKey: "store", profile: "main", chatId, slot: "welcome" });
     await tgApi(token, "sendMessage", { chat_id: chatId, text: welcomeText(firstName, pend(ch), pend(gr)), parse_mode: "HTML", reply_markup: welcomeKeyboard(fj) });
     return true;
   }

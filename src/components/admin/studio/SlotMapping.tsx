@@ -23,7 +23,7 @@ export default function SlotMapping({ overview, busy, run }: Props) {
     const r = overview.resolved[profile]?.[slot.key];
     const a = r?.asset_id ? used.get(r.asset_id) : undefined;
     return (
-      <li key={slot.key} className="rounded-xl border border-border p-2.5 space-y-2" data-testid={`slot-${slot.key}`}>
+      <li key={slot.key} className="min-w-0 rounded-xl border border-border p-2.5 space-y-2" data-testid={`slot-${slot.key}`}>
         <div className="flex items-center gap-2.5">
           <AssetThumb url={a?.preview_url ?? null} kind={a?.kind ?? "image"} name={a?.name ?? slot.label} className={`${kinds[0] === "image" ? "w-20 h-10" : "w-12 h-12"} rounded-lg bg-muted shrink-0`} />
           <div className="min-w-0 flex-1">
@@ -51,9 +51,9 @@ export default function SlotMapping({ overview, busy, run }: Props) {
       </Select>
       <p className="text-[11px] text-muted-foreground">Header tampil sebagai foto di atas menu. Kalau teks menunya lebih dari 1.024 huruf, menu tetap berupa teks.</p>
       <p className="text-xs font-bold">Header menu</p>
-      <ul className="grid md:grid-cols-2 gap-2">{overview.menu_slots.map((s) => row(s, ["image"]))}</ul>
+      <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">{overview.menu_slots.map((s) => row(s, ["image"]))}</ul>
       <p className="text-xs font-bold pt-1">Animasi jenis pesan</p>
-      <ul className="grid md:grid-cols-2 gap-2">{overview.event_slots.map((s) => row(s, ["sticker_video", "sticker_animated", "sticker_static", "gif"]))}</ul>
+      <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">{overview.event_slots.map((s) => row(s, ["sticker_video", "sticker_animated", "sticker_static", "gif"]))}</ul>
 
       <Dialog open={!!picking} onOpenChange={(v) => { if (!v) setPicking(null); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">

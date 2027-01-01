@@ -55,8 +55,8 @@ export default function TelegramStudioPanel() {
 
   const o = overview.data;
   return (
-    <Card data-testid="tg-studio-panel">
-      <CardContent className="p-4 space-y-3">
+    <Card data-testid="tg-studio-panel" className="min-w-0 overflow-hidden">
+      <CardContent className="p-4 space-y-3 min-w-0">
         <div>
           <p className="font-bold text-sm flex items-center gap-1.5"><Sparkles className="w-4 h-4 text-primary" /> 3D Emoji &amp; Animation Studio</p>
           <p className="text-[11px] text-muted-foreground">Ikon 3D, stiker, GIF, dan header menu buatan toko. Dikirim sebagai gambar dan stiker biasa, jadi jalan tanpa Telegram Premium.</p>
@@ -97,9 +97,9 @@ export default function TelegramStudioPanel() {
                   <div className="rounded-xl bg-muted/50 p-2"><p className="text-sm font-bold">{o.stats.cached_files}</p><p className="text-[10px] text-muted-foreground">File tersimpan di Telegram</p></div>
                 </div>
                 <p className="text-xs font-bold">Kategori</p>
-                <ul className="grid sm:grid-cols-2 gap-2">
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {o.categories.map((c) => (
-                    <li key={c.key} className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
+                    <li key={c.key} className="min-w-0 flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
                       <span className="text-xs min-w-0 truncate">{c.emoji} {c.name} <span className="text-muted-foreground">({c.count})</span></span>
                       <Switch checked={c.is_active} disabled={!!busy} aria-label={`Aktifkan kategori ${c.name}`}
                         onCheckedChange={(v) => run(`cat-${c.key}`, "studio_category", { key: c.key, is_active: v }, v ? "Kategori diaktifkan" : "Kategori dimatikan")} />
@@ -143,9 +143,9 @@ export default function TelegramStudioPanel() {
             )}
 
             {tab === "bot" && (
-              <div className="grid md:grid-cols-2 gap-3" data-testid="studio-bots">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="studio-bots">
                 {o.profiles.filter((p) => p.key !== "shared").map((p) => (
-                  <div key={p.key} className="rounded-xl border border-border p-3 space-y-2" data-testid={`profile-${p.key}`}>
+                  <div key={p.key} className="min-w-0 rounded-xl border border-border p-3 space-y-2" data-testid={`profile-${p.key}`}>
                     <p className="text-xs font-bold">{PROFILE_LABEL[p.key] ?? p.name}</p>
                     {TOGGLES.map((t) => (
                       <div key={t.field} className="flex items-center justify-between gap-2">
